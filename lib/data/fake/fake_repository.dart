@@ -78,6 +78,7 @@ class FakeConfdbRepository implements ConfdbRepository {
       _schemas.addAll([networkRev4, telemetryRev1, systemSnaps]);
       _drafts[networkId] = networkDraft;
       _storeSchemas.addAll(sampleStoreSchemas);
+      _changes.addAll(seedChanges(_clock()));
     }
     if (!scenario.storeSignedOut) _store = _sampleSession;
     _keys = scenario.noKeys ? [] : List.of(signingKeysSeed);
@@ -99,6 +100,7 @@ class FakeConfdbRepository implements ConfdbRepository {
   final _values = <SchemaId, Map<String, Object?>>{};
   final _snaps = <SnapInfo>[];
   final _storeSchemas = <ConfdbSchema>[];
+  final _changes = <ConfdbChange>[];
   late final List<SigningKey> _keys;
 
   /// `public-key-sha3-384` digests the Store already has — seeded with just
@@ -449,8 +451,15 @@ class FakeConfdbRepository implements ConfdbRepository {
         ],
       );
     }
+    _changes.insert(0, change);
     _notify();
     return change;
+  }
+
+  @override
+  Future<List<ConfdbChange>> listChanges() async {
+    await _wait();
+    return List.unmodifiable(_changes);
   }
 
   @override
@@ -489,6 +498,7 @@ class FakeConfdbRepository implements ConfdbRepository {
         ),
       ],
     );
+    _changes.insert(0, change);
     _notify();
     return change;
   }

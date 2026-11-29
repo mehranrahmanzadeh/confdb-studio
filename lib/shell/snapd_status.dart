@@ -4,11 +4,10 @@ import '../state/app_scope.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_icons.dart';
 
-/// Small snapd version and confdb status at the bottom of the rail.
-/// Icon + text, never color alone; the full text is in the tooltip.
+/// snapd's version and confdb status, in the status bar. Icon + text, never
+/// color alone; the full text is in the tooltip.
 class SnapdStatus extends StatelessWidget {
-  const SnapdStatus({super.key, required this.compact});
-  final bool compact;
+  const SnapdStatus({super.key});
 
   /// Just the snapd release, e.g. `2.63` from `2.63+24.04ubuntu1` — the
   /// distro packaging suffix isn't meaningful here.
@@ -49,30 +48,26 @@ class SnapdStatus extends StatelessWidget {
             'snapd ${_displayVersion(st.snapdVersion)} · confdb not enabled',
           ),
         };
-        final small = context.text.labelSmall?.copyWith(fontSize: 10, height: 14 / 10, letterSpacing: 0.2);
+        final small = context.text.labelSmall?.copyWith(letterSpacing: 0.2);
         return Tooltip(
           message: tooltip,
           child: Semantics(
             label: tooltip,
             excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  icon,
-                  const SizedBox(height: 2),
-                  if (!compact)
-                    Text(
-                      state,
-                      style: small?.copyWith(color: color, fontWeight: FontWeight.w600),
-                    ),
-                  Text(
-                    st == null ? 'snapd' : 'snapd ${_displayVersion(st.snapdVersion)}',
-                    style: small?.copyWith(color: c.onSurfaceVariant),
-                  ),
-                ],
-              ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(width: 6),
+                Text(
+                  state,
+                  style: small?.copyWith(color: color, fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  st == null ? ' · snapd' : ' · snapd ${_displayVersion(st.snapdVersion)}',
+                  style: small?.copyWith(color: c.onSurfaceVariant),
+                ),
+              ],
             ),
           ),
         );

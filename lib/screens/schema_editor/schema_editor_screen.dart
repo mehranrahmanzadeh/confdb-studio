@@ -1,3 +1,5 @@
+import '../../domain/drafts.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../data/confdb_repository.dart';
 import '../../data/models.dart';
 import '../../domain/analysis.dart';
+import '../../domain/store_sync.dart';
 import '../../domain/storage_edit.dart';
 import '../../shell/app_shell.dart';
 import '../../shell/product_tour.dart';
@@ -68,7 +71,8 @@ class SchemaEditorScreen extends StatelessWidget {
     ),
     builder: (context, data, _) {
       final base = data.schemas.where((s) => s.id == route.id).firstOrNull;
-      final draft = data.drafts.where((s) => s.id == route.id).firstOrNull;
+      final saved = data.drafts.where((s) => s.id == route.id).firstOrNull;
+      final draft = saved != null && isPendingDraft(saved, base) ? saved : null;
       if (base == null && draft == null) {
         return Padding(
           padding: const EdgeInsets.all(24),
@@ -76,7 +80,7 @@ class SchemaEditorScreen extends StatelessWidget {
             icon: AppIcons.schemas,
             title: 'No schema ${route.id.path}',
             body: const Text('It isn’t acknowledged on this device and there is no local draft.'),
-            actions: [SecondaryButton(label: 'All schemas', onPressed: () => context.app.go(const OverviewRoute()))],
+            actions: [SecondaryButton(label: 'All schemas', onPressed: () => context.app.go(const SchemasRoute()))],
           ),
         );
       }
@@ -95,13 +99,14 @@ class SchemaEditorScreen extends StatelessWidget {
         base: base,
         snaps: data.snaps,
         initial: draft ?? base!.copyWith(isDraft: true, baseRevision: base.revision),
+        hasDraftFile: saved != null,
       );
     },
   );
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor({required this.route, required this.base, required this.snaps, required this.initial});
+  const _Editor({required this.route, required this.base, required this.snaps, required this.initial, required this.hasDraftFile});
   final AuthoringRoute route;
 
   /// Installed snaps, to name the plugs a deleted view leaves behind.
@@ -110,6 +115,9 @@ class _Editor extends StatefulWidget {
   /// The acknowledged revision, if any.
   final ConfdbSchema? base;
   final ConfdbSchema initial;
+
+  /// A draft is saved for this schema, possibly one that matches [base].
+  final bool hasDraftFile;
 
   @override
   State<_Editor> createState() => _EditorState();
@@ -120,6 +128,7 @@ class _EditorState extends State<_Editor> {
   final _storageSearchController = TextEditingController();
   final _storageSearchFocus = FocusNode();
   late ConfdbSchema _draft = widget.initial;
+  late bool _hasDraftFile = widget.hasDraftFile;
   late String? _view = widget.route.view ?? widget.initial.views.firstOrNull?.name;
   late String? _focusPath = _editRoute?.focusStoragePath;
   late String? _selectedPath = _focusPath;
@@ -192,7 +201,7 @@ class _EditorState extends State<_Editor> {
     _storageSearchFocus.dispose();
     if (_save?.isActive ?? false) {
       _save!.cancel();
-      unawaited(_repo.saveDraft(_draft));
+      unawaited(_store(_draft));
     }
     super.dispose();
   }
@@ -204,10 +213,22 @@ class _EditorState extends State<_Editor> {
     _save = Timer(const Duration(milliseconds: 400), _persistDraft);
   }
 
+  /// Saves [draft], or, once edits bring it back to the acknowledged
+  /// revision, removes the saved draft: it's no longer a draft.
+  Future<void> _store(ConfdbSchema draft) async {
+    if (isPendingDraft(draft, widget.base)) {
+      await _repo.saveDraft(draft);
+      _hasDraftFile = true;
+    } else if (_hasDraftFile) {
+      await _repo.discardDraft(draft.id);
+      _hasDraftFile = false;
+    }
+  }
+
   Future<bool> _persistDraft() async {
     if (mounted) setState(() => _saveState = _DraftSaveState.saving);
     try {
-      await _repo.saveDraft(_draft);
+      await _store(_draft);
       if (mounted) setState(() => _saveState = _DraftSaveState.saved);
       return true;
     } catch (e) {
@@ -539,7 +560,7 @@ class _EditorState extends State<_Editor> {
   Future<void> _exit() async {
     final app = context.app;
     if (!await _flush()) return;
-    app.go(const OverviewRoute());
+    app.go(const SchemasRoute());
   }
 
   void _backToEditor() => context.app.go(SchemaEditorRoute(id, view: _view, focusStoragePath: _focusPath));
@@ -715,7 +736,7 @@ class _EditorState extends State<_Editor> {
             child: signStep != null
                 ? SigningKeyPanel(
                     key: ValueKey('signingKey:${signStep.view}'),
-                    draft: _draft,
+                    account: _draft.id.account,
                     selected: _signingKey,
                     onSelectionChanged: (key, registered) => setState(() {
                       _signingKey = key;
@@ -873,7 +894,11 @@ class _Header extends StatelessWidget {
       _EditorStep.signingKey => _Stepper.signingKey,
       _EditorStep.playground => _Stepper.playground,
     };
-    final origin = base?.revision == null ? 'Local draft · new schema' : 'Local draft · based on signed rev ${base!.revision}';
+    final origin = base?.revision == null
+        ? 'Local draft · new schema'
+        : isPendingDraft(draft, base)
+        ? 'Local draft · based on signed rev ${base!.revision}'
+        : 'Signed rev ${base!.revision} · no unsigned changes';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -903,7 +928,13 @@ class _Header extends StatelessWidget {
                     ],
                   ),
                   _SummaryField(summary: draft.summary, onChanged: onSummary),
-                  Text(origin, style: context.text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(origin, style: context.text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+                      _StoreState(id: draft.id, device: base),
+                    ],
+                  ),
                 ],
               ),
               _Stepper(current: current, lintClean: errors == 0),
@@ -953,6 +984,48 @@ class _Header extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Where the schema stands in the Snap Store, after the draft's origin:
+/// "· Store rev 4", "· not in Store". Nothing while signed out.
+class _StoreState extends StatelessWidget {
+  const _StoreState({required this.id, required this.device});
+  final SchemaId id;
+  final ConfdbSchema? device;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        if (!store.signedIn || store.schemas == null) return const SizedBox.shrink();
+        final c = context.colors;
+        final rev = store.schema(id)?.revision;
+        final (icon, label, tip) = switch (store.compare(id, device)) {
+          StoreSync.inSync => (AppIcons.storeSynced, 'Store rev $rev', 'The Snap Store has the same revision as this device'),
+          StoreSync.storeNewer => (AppIcons.pull, 'Store has rev $rev', 'The Snap Store has a later revision than this device'),
+          StoreSync.deviceNewer => (AppIcons.push, 'Store has rev $rev', 'This device has a later revision than the Snap Store'),
+          StoreSync.differs => (AppIcons.store, 'differs from Store', 'The Snap Store’s latest revision differs from this device’s'),
+          StoreSync.storeOnly => (AppIcons.store, 'in Store', 'Registered in the Snap Store, not on this device'),
+          StoreSync.notInStore || StoreSync.unknown => (AppIcons.storeOff, 'not in Store', 'Not registered in the Snap Store'),
+        };
+        final style = context.text.bodySmall?.copyWith(color: c.onSurfaceVariant);
+        return Tooltip(
+          message: tip,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(' · ', style: style),
+              Icon(icon, size: 14, color: c.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Text(label, style: style),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1341,43 +1414,57 @@ class _Center extends StatelessWidget {
         const SizedBox(height: 24),
       ],
     );
-    final lint = issues.isEmpty ? null : _LintPanel(issues: issues, onGoToRule: onGoToRule, onShowInStorage: onShowInStorage);
+    final lint = issues.isEmpty
+        ? null
+        : _ProblemsPanel(issues: issues, onGoToRule: onGoToRule, onShowInStorage: onShowInStorage, onQuickFix: onQuickFix);
     final padding = const EdgeInsets.fromLTRB(24, 20, 24, 20);
     if (compactViews != null) {
-      return Padding(
-        padding: padding,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [top, ?lint]),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(padding: padding, child: top),
+          ?lint,
+        ],
       );
     }
-    // The rules scroll; lint issues, if any, stay pinned below them.
+    // The rules scroll; problems, if any, stay docked below them.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
           child: SingleChildScrollView(padding: padding, child: top),
         ),
-        if (lint != null) Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 16), child: lint),
+        ?lint,
       ],
     );
   }
 }
 
-/// Lint issues in a slim panel; the list scrolls past a few rows.
-class _LintPanel extends StatelessWidget {
-  const _LintPanel({required this.issues, required this.onGoToRule, required this.onShowInStorage});
+/// Lint issues docked under the rules, like an IDE's problems panel: a
+/// header with the counts that folds the list away, and each issue with its
+/// fix. The list scrolls past a few rows.
+class _ProblemsPanel extends StatefulWidget {
+  const _ProblemsPanel({required this.issues, required this.onGoToRule, required this.onShowInStorage, required this.onQuickFix});
   final List<LintIssue> issues;
   final void Function(String view, String? rule) onGoToRule;
   final ValueChanged<String> onShowInStorage;
+  final void Function(String path, StorageNode leaf) onQuickFix;
 
+  @override
+  State<_ProblemsPanel> createState() => _ProblemsPanelState();
+}
+
+class _ProblemsPanelState extends State<_ProblemsPanel> {
   /// Three rows; more issues scroll.
-  static const _maxListHeight = 102.0;
+  static const _maxListHeight = 108.0;
+  bool _open = true;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final issues = widget.issues;
     final errors = issues.where((i) => i.isError).length;
     final warnings = issues.length - errors;
-    final summary = [if (errors > 0) plural(errors, 'error'), if (warnings > 0) plural(warnings, 'warning')].join(', ');
     final note = errors > 0 ? 'errors block signing' : 'warnings don’t block signing';
     final linkStyle = TextButton.styleFrom(
       minimumSize: const Size(0, 28),
@@ -1385,59 +1472,84 @@ class _LintPanel extends StatelessWidget {
       visualDensity: VisualDensity.compact,
     );
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
       decoration: BoxDecoration(
-        color: c.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.outlineVariant),
+        color: c.surfaceContainerLowest,
+        border: Border(top: BorderSide(color: c.outlineVariant)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Tooltip(
-                message: 'Next issue · Ctrl+Alt+L',
-                child: Semantics(header: true, child: Text('Lint', style: context.text.labelLarge)),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('$summary · $note', style: context.text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
-              ),
-            ],
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: _maxListHeight),
-            child: Scrollbar(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(right: 8),
-                children: [
-                  for (final i in issues)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 34),
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          i.isError ? const StatusBadge.error('Error') : const StatusBadge.warning('Warning'),
-                          CodeText(i.message, style: context.text.bodyMedium),
-                          if (i.view != null)
-                            TextButton(style: linkStyle, onPressed: () => onGoToRule(i.view!, i.request), child: const Text('Go to rule'))
-                          else if (i.storagePath != null)
-                            TextButton(
-                              style: linkStyle,
-                              onPressed: () => onShowInStorage(i.storagePath!),
-                              child: const Text('Show in storage'),
-                            ),
-                        ],
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Semantics(
+              button: true,
+              expanded: _open,
+              label: '${_open ? 'Hide' : 'Show'} problems',
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: 'Next issue · Ctrl+Alt+L',
+                      child: Semantics(header: true, child: Text('Problems', style: context.text.labelLarge)),
+                    ),
+                    const SizedBox(width: 10),
+                    if (errors > 0) ...[StatusBadge.error(plural(errors, 'error')), const SizedBox(width: 6)],
+                    if (warnings > 0) ...[StatusBadge.warning(plural(warnings, 'warning')), const SizedBox(width: 6)],
+                    Expanded(
+                      child: Text(
+                        note,
+                        style: context.text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                ],
+                    Icon(_open ? AppIcons.expand : AppIcons.collapse, size: 18, color: c.onSurfaceVariant),
+                  ],
+                ),
               ),
             ),
           ),
+          if (_open)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: _maxListHeight),
+              child: Scrollbar(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+                  children: [
+                    for (final i in issues)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 34),
+                        child: Row(
+                          children: [
+                            i.isError ? const StatusBadge.error('Error') : const StatusBadge.warning('Warning'),
+                            const SizedBox(width: 12),
+                            Expanded(child: CodeText(i.message, style: context.text.bodyMedium)),
+                            if (i.storagePath != null && i.suggestedLeaf != null)
+                              TextButton(
+                                style: linkStyle,
+                                onPressed: () => widget.onQuickFix(i.storagePath!, i.suggestedLeaf!),
+                                child: const Text('Add to storage'),
+                              ),
+                            if (i.view != null)
+                              TextButton(
+                                style: linkStyle,
+                                onPressed: () => widget.onGoToRule(i.view!, i.request),
+                                child: const Text('Go to rule'),
+                              )
+                            else if (i.storagePath != null)
+                              TextButton(
+                                style: linkStyle,
+                                onPressed: () => widget.onShowInStorage(i.storagePath!),
+                                child: const Text('Show in storage'),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

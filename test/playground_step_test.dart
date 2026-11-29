@@ -1,7 +1,7 @@
 import 'package:confdb_studio/app.dart';
 import 'package:confdb_studio/data/fake/fake_repository.dart';
 import 'package:confdb_studio/data/fake/sample_data.dart';
-import 'package:confdb_studio/screens/overview/overview_screen.dart';
+import 'package:confdb_studio/screens/schemas/schemas_screen.dart';
 import 'package:confdb_studio/screens/playground/playground_screen.dart';
 import 'package:confdb_studio/screens/schema_editor/preview_panel.dart';
 import 'package:confdb_studio/screens/schema_editor/schema_editor_screen.dart';
@@ -95,7 +95,7 @@ void main() {
     // to disk, resurrecting the "New" badges the sign had just cleared.
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    expect(find.byType(OverviewScreen), findsOneWidget);
+    expect(find.byType(SchemasScreen), findsOneWidget);
     final drafts = await tester.runAsync(repo.listDrafts);
     expect(
       drafts!.where((d) => d.id == networkId).firstOrNull?.addedInDraft ?? const {},
@@ -151,7 +151,7 @@ void main() {
     await tester.tap(find.text('Exit'));
     await tester.pumpAndSettle();
     expect(find.byType(SchemaEditorScreen), findsNothing);
-    expect(find.byType(OverviewScreen), findsOneWidget);
+    expect(find.byType(SchemasScreen), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await openEditor();

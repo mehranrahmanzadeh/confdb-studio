@@ -249,12 +249,16 @@ void main() {
   });
 
   group('schemas list', () {
-    Future<FakeConfdbRepository> boot(WidgetTester tester, {FakeScenario scenario = const FakeScenario(latency: Duration.zero)}) async {
+    Future<FakeConfdbRepository> boot(
+      WidgetTester tester, {
+      FakeScenario scenario = const FakeScenario(latency: Duration.zero),
+      AppRoute route = const SchemasRoute(),
+    }) async {
       tester.view.physicalSize = const Size(1600, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final repo = FakeConfdbRepository(scenario: scenario);
-      await tester.pumpWidget(ConfdbStudioApp(repository: repo, initialRoute: const OverviewRoute()));
+      await tester.pumpWidget(ConfdbStudioApp(repository: repo, initialRoute: route));
       await tester.pumpAndSettle();
       return repo;
     }
@@ -268,7 +272,7 @@ void main() {
 
     testWidgets('shows each schema’s Store state, and schemas only in the Store', (tester) async {
       await boot(tester);
-      expect(find.text('Snap Store'), findsOneWidget);
+      expect(find.text('Lifecycle'), findsOneWidget);
       expect(find.text('In Store · rev 4'), findsOneWidget, reason: 'network');
       expect(find.text('Not in Store'), findsOneWidget, reason: 'telemetry');
       expect(find.text('Only in Store'), findsOneWidget, reason: 'fleet');
@@ -317,10 +321,13 @@ void main() {
       expect(find.text('Storage'), findsWidgets, reason: 'the editor opened');
     });
 
-    testWidgets('signed out: explains, then signs in with a one-time code', (tester) async {
-      await boot(tester, scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true));
+    testWidgets('signed out: Home explains, then signs in with a one-time code', (tester) async {
+      await boot(
+        tester,
+        scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
+        route: const HomeRoute(),
+      );
       expect(find.text('Not signed in to the Snap Store'), findsOneWidget);
-      expect(find.text('Only in Store'), findsNothing);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Sign in'));
       await tester.pumpAndSettle();
@@ -337,11 +344,24 @@ void main() {
 
       expect(find.byType(Dialog), findsNothing);
       expect(find.text('Not signed in to the Snap Store'), findsNothing);
+      await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Schemas')));
+      await tester.pumpAndSettle();
       expect(find.text('Only in Store'), findsOneWidget);
     });
 
-    testWidgets('a wrong password is reported in the dialog', (tester) async {
+    testWidgets('signed out, Schemas shows a Store badge per row instead of a banner', (tester) async {
       await boot(tester, scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true));
+      expect(find.text('Not signed in to the Snap Store'), findsNothing);
+      expect(find.text('Store · signed out'), findsWidgets);
+      expect(find.text('Only in Store'), findsNothing);
+    });
+
+    testWidgets('a wrong password is reported in the dialog', (tester) async {
+      await boot(
+        tester,
+        scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
+        route: const HomeRoute(),
+      );
       await tester.tap(find.widgetWithText(OutlinedButton, 'Sign in'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Email'), 'dev@acme.example');

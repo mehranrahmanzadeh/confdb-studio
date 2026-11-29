@@ -47,6 +47,12 @@ abstract interface class ConfdbRepository {
   /// A `null` value unsets the path.
   Future<ConfdbChange> applyValues(ViewRef ref, Map<String, Object?> values);
 
+  /// snapd's confdb changes, newest first: writes through views and
+  /// connections of confdb plugs, including ones made outside Studio. A
+  /// rejected write is listed with [ChangeStatus.error]. Acknowledging a
+  /// schema is synchronous in snapd, so it has no change.
+  Future<List<ConfdbChange>> listChanges();
+
   /// Snaps that have at least one confdb plug.
   Future<List<SnapInfo>> listSnaps();
   Future<ConfdbChange> connect(ConfdbPlug plug);

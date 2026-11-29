@@ -6,6 +6,11 @@ import 'package:confdb_studio/data/fake/sample_data.dart';
 import 'package:confdb_studio/data/models.dart';
 import 'package:confdb_studio/domain/access.dart';
 import 'package:confdb_studio/domain/analysis.dart';
+import 'package:confdb_studio/domain/attention.dart';
+import 'package:confdb_studio/domain/drafts.dart';
+import 'package:confdb_studio/domain/store_sync.dart';
+import 'package:confdb_studio/data/remote/remote_models.dart';
+import 'package:confdb_studio/domain/remote.dart' show MessageStatus, RemoteAction, RemoteResponse;
 import 'package:confdb_studio/domain/playground.dart';
 import 'package:confdb_studio/domain/schema_codec.dart';
 import 'package:confdb_studio/domain/values.dart';
@@ -28,7 +33,8 @@ void main() {
 
     test('reads assertion body-length as UTF-8 bytes, not characters', () {
       final body = '{"storage":{"schema":{"label":{"type":"string","choices":["caf\u00e9"]}}}}';
-      final text = 'type: confdb-schema\naccount-id: acme\nname: labels\n'
+      final text =
+          'type: confdb-schema\naccount-id: acme\nname: labels\n'
           'body-length: ${utf8.encode(body).length}\n\n$body\n\nSIGNATURE';
       final imported = parseSchemaFile(text);
       expect(imported.storage.lookup('label')!.choices, ['caf\u00e9']);
@@ -636,6 +642,12 @@ void main() {
       expect(done.status, ChangeStatus.done);
       expect(done.id, rejected.id + 1);
       expect((await repo.readView(ref)).entries.firstWhere((e) => e.key == 'band').value, '5GHz');
+
+      // Both are in the change history, newest first, the rejection still marked as one.
+      final changes = await repo.listChanges();
+      expect(changes.take(2).map((c) => c.id), [done.id, rejected.id]);
+      expect(changes[1].status, ChangeStatus.error);
+      expect(changes[1].rejectedBy, 'net-manager');
     });
 
     test('write-only values are never read back', () async {
@@ -652,6 +664,68 @@ void main() {
       expect(psk.secret, isTrue);
       expect(psk.masked, isTrue);
       expect(psk.value, isNull);
+    });
+  });
+
+  group('attention', () {
+    final now = DateTime(2026, 11, 29, 12);
+    RemoteRequest request({required DateTime created, Map<String, RemoteResponse> responses = const {}}) => RemoteRequest(
+      messageId: 'm1',
+      action: RemoteAction.get,
+      view: 'acme/network/wifi-admin',
+      devices: const ['GW-1.gw.acme', 'GW-2.gw.acme'],
+      created: created,
+      validUntil: created.add(const Duration(hours: 1)),
+      sent: true,
+      responses: responses,
+    );
+
+    test('lists lint errors first, then plugs to connect, then Store drift', () {
+      final items = findAttention(
+        schemas: [networkRev4, telemetryRev1, systemSnaps],
+        drafts: [networkDraft],
+        snaps: seedSnaps(),
+        storeSync: (id, device) => id == telemetryId ? StoreSync.notInStore : StoreSync.inSync,
+        now: now,
+      );
+      expect(items.first, isA<LintAttention>().having((i) => i.schema, 'schema', networkId).having((i) => i.isDraft, 'draft', true));
+      expect(items.whereType<PlugAttention>().single.plug.id, 'browser-proxy:proxy-state');
+      expect(items.last, isA<StoreAttention>().having((i) => i.push, 'push', true));
+      expect(items.whereType<LintAttention>().any((i) => i.schema == systemSnapsId), isFalse, reason: 'built-in');
+    });
+
+    test('a signed-out Store reports nothing about it', () {
+      final items = findAttention(schemas: [telemetryRev1], drafts: const [], snaps: const [], now: now);
+      expect(items.whereType<StoreAttention>(), isEmpty);
+    });
+
+    test('recent refused remote requests count; expired and old ones don’t', () {
+      const refused = RemoteResponse(messageId: 'm1', device: 'GW-1.gw.acme', status: MessageStatus.unauthorized, body: null);
+      final recent = request(created: now.subtract(const Duration(minutes: 5)), responses: {'GW-1.gw.acme': refused});
+      final old = request(created: now.subtract(const Duration(days: 3)), responses: {'GW-1.gw.acme': refused});
+      final expired = request(created: now.subtract(const Duration(hours: 2)));
+      final items = findAttention(schemas: const [], drafts: const [], snaps: const [], requests: [recent, old, expired], now: now);
+      final remote = items.whereType<RemoteAttention>().single;
+      expect(remote.request, recent);
+      expect(remote.failed, {'GW-1.gw.acme': DeviceRequestState.unauthorized});
+    });
+  });
+
+  group('drafts', () {
+    test('a draft counts when new or changed, not when it matches the signed revision', () {
+      final same = networkRev4.copyWith(isDraft: true, baseRevision: 4);
+      expect(isPendingDraft(same, networkRev4), isFalse);
+      expect(isPendingDraft(networkDraft, networkRev4), isTrue);
+      expect(isPendingDraft(same, null), isTrue, reason: 'not on this device');
+
+      // Changes the revision diff doesn't list still count.
+      final params = same.copyWith(
+        views: [
+          for (final v in same.views) v.name == 'wifi-admin' ? v.copyWith(parameters: {'band': const ParameterDef()}) : v,
+        ],
+      );
+      expect(isPendingDraft(params, networkRev4), isTrue);
+      expect(pendingDrafts([same, networkDraft, telemetryRev1.copyWith(isDraft: true)], [networkRev4]).length, 2);
     });
   });
 }

@@ -118,16 +118,18 @@ void main() {
     }
   }
 
-  testWidgets('each rule card places its path fields above the dropdowns', (tester) async {
+  testWidgets('rules stack in narrow panes and sit on one row in wide ones', (tester) async {
     for (final width in [360.0, 480.0, 800.0]) {
       for (final textScale in [1.0, 1.3]) {
         await pumpCards(tester, width: width, textScale: textScale);
         expect(tester.takeException(), isNull, reason: 'width $width, text scale $textScale');
+        final row = width >= 600;
         expect(find.byType(SectionCard), findsNWidgets(2));
-        expect(find.text('Request path'), findsNWidgets(2));
-        expect(find.text('Storage path'), findsNWidgets(2));
+        // One-row rules share their column headers; stacked ones label each control.
+        expect(find.text('Request path'), findsNWidgets(row ? 1 : 2));
+        expect(find.text('Storage path'), findsNWidgets(row ? 1 : 2));
         expect(find.text('Fields'), findsOneWidget);
-        expect(find.text('Access'), findsNWidgets(2));
+        expect(find.text('Access'), findsNWidgets(row ? 1 : 2));
 
         final request = find.byWidgetPredicate(
           (w) => w is TextField && w.decoration?.hintText == 'request' && w.controller?.text == 'device',
@@ -150,8 +152,13 @@ void main() {
         expect(arrowRect.right, lessThanOrEqualTo(storageRect.left));
         expect(arrowRect.center.dy, inInclusiveRange(requestRect.top, requestRect.bottom));
         expect(fieldsRect.top, greaterThan(storageRect.bottom));
-        expect(accessRect.top, moreOrLessEquals(fieldsRect.top, epsilon: 0.1));
-        expect(fieldsRect.right, lessThan(accessRect.left));
+        if (row) {
+          expect(accessRect.top, moreOrLessEquals(storageRect.top, epsilon: 0.1));
+          expect(storageRect.right, lessThan(accessRect.left));
+        } else {
+          expect(accessRect.top, moreOrLessEquals(fieldsRect.top, epsilon: 0.1));
+          expect(fieldsRect.right, lessThan(accessRect.left));
+        }
       }
     }
   });
@@ -260,7 +267,7 @@ void main() {
   });
 
   testWidgets('lint navigation brings an off-screen rule card into view', (tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.physicalSize = const Size(1440, 680);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final repo = FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero));
@@ -285,7 +292,7 @@ void main() {
     final storageField = find.byWidgetPredicate(
       (w) => w is TextField && w.decoration?.hintText == 'storage.path' && w.controller?.text == 'wifi.signal',
     );
-    final lintHeader = find.text('Lint');
+    final lintHeader = find.text('Problems');
     expect(tester.getTopLeft(storageField).dy, greaterThan(tester.getTopLeft(lintHeader).dy));
     await tester.tap(find.text('Go to rule').first);
     await tester.pumpAndSettle();
@@ -303,7 +310,7 @@ void main() {
     final request = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'request' && w.controller?.text == '');
     expect(tester.widget<TextField>(request).focusNode!.hasFocus, isTrue);
     final card = find.ancestor(of: request, matching: find.byType(SectionCard));
-    expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.text('Lint')).dy));
+    expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.text('Problems')).dy));
   });
 
   testWidgets('the add-rule shortcut reveals the new card from the storage pane', (tester) async {
@@ -320,7 +327,7 @@ void main() {
     final request = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'request' && w.controller?.text == '');
     expect(tester.widget<TextField>(request).focusNode!.hasFocus, isTrue);
     final card = find.ancestor(of: request, matching: find.byType(SectionCard));
-    expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.text('Lint')).dy));
+    expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.text('Problems')).dy));
   });
 
   testWidgets('storage path actions do not include view shortcuts', (tester) async {

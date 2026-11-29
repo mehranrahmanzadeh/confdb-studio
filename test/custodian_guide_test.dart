@@ -1,7 +1,7 @@
 import 'package:confdb_studio/app.dart';
 import 'package:confdb_studio/data/fake/fake_repository.dart';
 import 'package:confdb_studio/data/fake/sample_data.dart';
-import 'package:confdb_studio/screens/access/custodian_guide.dart';
+import 'package:confdb_studio/screens/snaps/custodian_guide.dart';
 import 'package:confdb_studio/state/app_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(
       ConfdbStudioApp(
         repository: FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero, noCustodian: true)),
-        initialRoute: const OverviewRoute(),
+        initialRoute: const SchemasRoute(),
       ),
     );
     await tester.pumpAndSettle();

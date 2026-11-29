@@ -207,7 +207,7 @@ class _PlaygroundState extends State<PlaygroundPanel> {
         ? const SizedBox.shrink()
         : _Resolution(
             result: result,
-            onConnect: (p) => app.go(AccessRoute(snap: p.snap)),
+            onConnect: (p) => app.go(SnapsRoute(snap: p.snap)),
             onAddPlug: () {
               final ran = _ran;
               if (ran != null) showAddPlugGuide(context, snap: ran.snap.name, view: ran.ref);

@@ -22,6 +22,26 @@ List<ConfdbPlug> _plugsTouching(ConfdbSchema schema, List<SnapInfo> snaps, Set<S
         p,
 ];
 
+/// A snap's plug that reaches a storage path, and what its view's rule allows.
+typedef PlugReach = ({ConfdbPlug plug, RuleAccess access});
+
+/// Every plug (connected or not) whose view in [schema] exposes
+/// [storagePath], custodians first. Access is the broadest any matching rule
+/// grants.
+List<PlugReach> snapsReaching(ConfdbSchema schema, List<SnapInfo> snaps, String storagePath) {
+  final out = <PlugReach>[];
+  for (final s in snaps) {
+    for (final p in s.plugs) {
+      if (p.view.schemaId != schema.id) continue;
+      final rules = schema.view(p.view.view)?.rules.where((r) => ruleExposes(r, storagePath)).toList() ?? const <ViewRule>[];
+      if (rules.isEmpty) continue;
+      out.add((plug: p, access: rules.map((r) => r.access).reduce((a, b) => a.union(b))));
+    }
+  }
+  out.sort((a, b) => a.plug.role.index.compareTo(b.plug.role.index));
+  return out;
+}
+
 /// Hooks snapd runs, in order, when values at [storagePaths] are written.
 List<PlannedHook> planWriteHooks(ConfdbSchema schema, List<SnapInfo> snaps, Set<String> storagePaths) {
   final custodians = _plugsTouching(schema, snaps, storagePaths, PlugRole.custodian);

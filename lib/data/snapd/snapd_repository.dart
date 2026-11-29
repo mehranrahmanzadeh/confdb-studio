@@ -393,6 +393,31 @@ class SnapdRepository implements ConfdbRepository {
     _ => ChangeStepState.pending,
   };
 
+  @override
+  Future<List<ConfdbChange>> listChanges() async {
+    final all = await _sync('GET', '/v2/changes', query: {'select': 'all'}) as List;
+    final plugs = await _confdbPlugs();
+    final ids = {for (final p in plugs) p.id};
+    final changes = [
+      for (final c in all.cast<Map>())
+        if (_isConfdbChange(c, ids)) _change(c, plugs),
+    ];
+    changes.sort((a, b) => b.spawnTime.compareTo(a.spawnTime));
+    return changes;
+  }
+
+  /// confdb writes, and connections of a confdb plug (snapd names the plug
+  /// in the summary).
+  static bool _isConfdbChange(Map c, Set<String> plugIds) {
+    final kind = c['kind'] as String? ?? '';
+    if (kind.contains('confdb')) return true;
+    if (kind.contains('connect')) {
+      final summary = c['summary'] as String? ?? '';
+      return plugIds.any((id) => summary.contains('"$id"') || summary.contains(id));
+    }
+    return false;
+  }
+
   ConfdbChange _change(Map c, List<ConfdbPlug> plugs) {
     DateTime? time(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
     final tasks = (c['tasks'] as List? ?? const []).cast<Map>();

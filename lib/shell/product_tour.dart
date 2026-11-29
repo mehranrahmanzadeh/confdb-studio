@@ -39,14 +39,14 @@ Widget tourShowcase(
 class TourKeys {
   TourKeys._();
 
-  // Overview: the rail, the account button and the schemas page header.
+  // Home: the rail, the account button and the New schema button.
   static final railSchema = GlobalKey(debugLabel: 'tour-rail-schema');
   static final railData = GlobalKey(debugLabel: 'tour-rail-data');
-  static final railAccess = GlobalKey(debugLabel: 'tour-rail-access');
+  static final railSnaps = GlobalKey(debugLabel: 'tour-rail-snaps');
   static final railRemote = GlobalKey(debugLabel: 'tour-rail-remote');
   static final account = GlobalKey(debugLabel: 'tour-account');
   static final newSchema = GlobalKey(debugLabel: 'tour-new-schema');
-  static final overview = [railSchema, railData, railAccess, railRemote, account, newSchema];
+  static final overview = [railSchema, railData, railSnaps, railRemote, account, newSchema];
 
   // New schema: picking a template, naming it, and opening the editor.
   static final chooseTemplate = GlobalKey(debugLabel: 'tour-choose-template');
@@ -92,7 +92,7 @@ class ProductTour {
   /// Only pages with their own tour can replay it; authoring's later steps
   /// must not replay the schema editor's hidden targets.
   static List<GlobalKey>? keysForRoute(AppRoute route) => switch (route) {
-    OverviewRoute() => TourKeys.overview,
+    HomeRoute() || SchemasRoute() => TourKeys.overview,
     OnboardingRoute(choose: true) => TourKeys.choose,
     SchemaEditorRoute() => TourKeys.editor,
     _ => null,

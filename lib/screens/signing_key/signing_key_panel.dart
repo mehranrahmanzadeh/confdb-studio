@@ -10,11 +10,21 @@ import '../../widgets/common.dart';
 import '../../widgets/signing_key_badge.dart';
 import '../store/store_login_dialog.dart';
 
-/// 7.5 Signing key (the editor's step between the playground and the sign
-/// dialog): pick a key registered to the Store, or create one.
+/// The signing keys in the host keyring, with their Snap Store registration:
+/// the editor's Signing key step (pick one) and the Keys page (manage them,
+/// without [onSelectionChanged]). Create and register keys from either.
 class SigningKeyPanel extends StatefulWidget {
-  const SigningKeyPanel({super.key, required this.draft, required this.selected, required this.onSelectionChanged});
-  final ConfdbSchema draft;
+  const SigningKeyPanel({
+    super.key,
+    required this.account,
+    this.selected,
+    this.onSelectionChanged,
+    this.padding = const EdgeInsets.fromLTRB(24, 20, 24, 40),
+  });
+  final EdgeInsets padding;
+
+  /// The account keys must be registered to.
+  final String account;
 
   /// The step remembers the selection across rebuilds; the editor keeps it
   /// too, so it survives navigating back from the sign dialog.
@@ -22,7 +32,7 @@ class SigningKeyPanel extends StatefulWidget {
 
   /// Reports both the key and whether it's known to be registered, so the
   /// header can gate "Sign & acknowledge" on a *confirmed* unregistered key.
-  final void Function(SigningKey? key, bool? registered) onSelectionChanged;
+  final void Function(SigningKey? key, bool? registered)? onSelectionChanged;
 
   @override
   State<SigningKeyPanel> createState() => _SigningKeyPanelState();
@@ -56,12 +66,12 @@ class _SigningKeyPanelState extends State<SigningKeyPanel> {
     return digests.contains(key.sha3384);
   }
 
-  void _select(SigningKey key, Set<String>? digests) => widget.onSelectionChanged(key, _registered(key, digests));
+  void _select(SigningKey key, Set<String>? digests) => widget.onSelectionChanged?.call(key, _registered(key, digests));
 
   Future<void> _createKey() async {
     final scope = context.scope;
     final messenger = ScaffoldMessenger.of(context);
-    final account = widget.draft.id.account;
+    final account = widget.account;
     final suggested = '${context.accounts?.alias(account) ?? account}-release';
     final name = await showDialog<String>(
       context: context,
@@ -131,19 +141,19 @@ class _SigningKeyPanelState extends State<SigningKeyPanel> {
 
         return PageBody(
           gap: 20,
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
+          padding: widget.padding,
           children: [
-            Text(
+            CodeText(
               'Schemas are signed with a key registered to the account '
-              '`${context.accounts?.alias(widget.draft.id.account) ?? widget.draft.id.account}`. '
-              'Select one, or create and register a new one.',
+              '`${context.accounts?.alias(widget.account) ?? widget.account}`. '
+              '${widget.onSelectionChanged == null ? 'Keys live in the keyring `snap sign` uses.' : 'Select one, or create and register a new one.'}',
               style: context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant),
             ),
             if (loading)
               const _LoadingKeys()
             else if (keys.isEmpty)
               _NoKeys(
-                account: widget.draft.id.account,
+                account: widget.account,
                 error: snap.error,
                 loggedOut: !(context.store.session?.signedIn ?? true),
                 creating: _creatingKey,
@@ -162,7 +172,7 @@ class _SigningKeyPanelState extends State<SigningKeyPanel> {
                         selected: widget.selected?.name == keys[i].name,
                         registered: _registered(keys[i], digests),
                         registering: _registeringKeyName == keys[i].name,
-                        onSelect: () => _select(keys[i], digests),
+                        onSelect: widget.onSelectionChanged == null ? null : () => _select(keys[i], digests),
                         onRegister: () => _registerKey(keys[i], digests),
                       ),
                     ],
@@ -233,7 +243,9 @@ class _KeyRow extends StatelessWidget {
   final bool selected;
   final bool? registered;
   final bool registering;
-  final VoidCallback onSelect;
+
+  /// Null where keys aren't picked, only managed.
+  final VoidCallback? onSelect;
   final VoidCallback onRegister;
 
   @override
@@ -244,15 +256,17 @@ class _KeyRow extends StatelessWidget {
       child: InkWell(
         onTap: onSelect,
         child: Semantics(
-          button: true,
+          button: onSelect != null,
           selected: selected,
           label: 'Signing key ${signingKey.name}',
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
               children: [
-                Icon(selected ? Icons.check_circle : Icons.circle_outlined, size: 22, color: selected ? c.primary : c.outline),
-                const SizedBox(width: 8),
+                if (onSelect != null) ...[
+                  Icon(selected ? Icons.check_circle : Icons.circle_outlined, size: 22, color: selected ? c.primary : c.outline),
+                  const SizedBox(width: 8),
+                ],
                 Icon(AppIcons.key, size: 20, color: c.onSurfaceVariant),
                 const SizedBox(width: 12),
                 Expanded(

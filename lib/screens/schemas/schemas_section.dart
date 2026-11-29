@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
 import '../../domain/analysis.dart';
+import '../../domain/drafts.dart';
 import '../../state/app_controller.dart';
 import '../../state/app_scope.dart';
 import '../../theme/app_theme.dart';
@@ -13,22 +14,66 @@ import '../../widgets/common.dart';
 import '../../widgets/domain_badges.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/status_badge.dart';
-import '../access/custodian_guide.dart';
+import '../snaps/custodian_guide.dart';
 import '../../state/account_names.dart';
 import '../../widgets/account_name.dart';
 import '../../domain/store_sync.dart';
 import '../../state/store_controller.dart';
 import '../../widgets/code_text.dart';
 import '../../widgets/cli_disclosure.dart';
-import '../store/store_login_dialog.dart';
 
-/// What the schemas section shows: acknowledged schemas, local drafts, and
-/// the snaps plugging them (for custodians).
+/// What the schemas section shows: acknowledged schemas, local drafts that
+/// count as drafts (see [pendingDrafts]), and the snaps plugging them (for
+/// custodians).
 class SchemasData {
   const SchemasData(this.schemas, this.drafts, this.snaps);
   final List<ConfdbSchema> schemas;
   final List<ConfdbSchema> drafts;
   final List<SnapInfo> snaps;
+}
+
+/// Where a schema stands: its local draft, the revision acknowledged on this
+/// device, and the Snap Store's.
+class SchemaFacts {
+  const SchemaFacts({
+    required this.draft,
+    required this.device,
+    required this.store,
+    required this.sync,
+    required this.issues,
+    required this.draftChanges,
+  });
+  final ConfdbSchema? draft;
+  final ConfdbSchema? device;
+  final ConfdbSchema? store;
+  final StoreSync sync;
+
+  /// Lint of the draft, or of the device's revision without one.
+  final List<LintIssue> issues;
+
+  /// Differences between the draft and the device's revision; 0 for a draft
+  /// of a new schema.
+  final int draftChanges;
+
+  int get errors => issues.where((i) => i.isError).length;
+
+  /// The device and the Store disagree.
+  bool get outOfSync =>
+      const {StoreSync.notInStore, StoreSync.storeOnly, StoreSync.storeNewer, StoreSync.deviceNewer, StoreSync.differs}.contains(sync);
+}
+
+SchemaFacts schemaFacts(ConfdbSchema s, SchemasData data, StoreController store) {
+  final draft = data.drafts.where((d) => d.id == s.id).firstOrNull;
+  final device = data.schemas.where((d) => d.id == s.id).firstOrNull;
+  final local = draft ?? device;
+  return SchemaFacts(
+    draft: draft,
+    device: device,
+    store: store.schema(s.id),
+    sync: s.builtIn ? StoreSync.unknown : store.compare(s.id, device),
+    issues: local == null || local.builtIn ? const [] : lintSchema(local),
+    draftChanges: draft == null || device == null ? 0 : diffSchemas(device, draft).length,
+  );
 }
 
 /// Picks an assertion or JSON draft and imports it, then opens the editor.
@@ -70,9 +115,7 @@ Future<bool> showSchemaImportPreview(BuildContext context, {required String file
               const Text('Review the full file before importing it as a local draft.'),
               const SizedBox(height: 12),
               Expanded(
-                child: SingleChildScrollView(
-                  child: MonoText(content, selectable: true, style: context.text.bodySmall),
-                ),
+                child: SingleChildScrollView(child: MonoText(content, selectable: true, style: context.text.bodySmall)),
               ),
             ],
           ),
@@ -85,12 +128,13 @@ Future<bool> showSchemaImportPreview(BuildContext context, {required String file
     ) ??
     false;
 
-/// The schemas table on the overview (was 7.3 Schemas, SchemasList.dc.html):
-/// search and filters, the Snap Store state, and per-schema actions. Shows a
-/// skeleton while [data] is null.
+/// The schemas table: search, quick filters, each schema's lifecycle (draft →
+/// this device → Snap Store), and per-schema actions. Shows a skeleton while
+/// [data] is null.
 class SchemasSection extends StatefulWidget {
-  const SchemasSection({super.key, required this.data});
+  const SchemasSection({super.key, required this.data, this.filter = SchemaFilter.all});
   final SchemasData? data;
+  final SchemaFilter filter;
 
   @override
   State<SchemasSection> createState() => _SchemasSectionState();
@@ -98,6 +142,13 @@ class SchemasSection extends StatefulWidget {
 
 class _SchemasSectionState extends State<SchemasSection> {
   final _search = TextEditingController();
+  late SchemaFilter _filter = widget.filter;
+
+  @override
+  void didUpdateWidget(SchemasSection old) {
+    super.didUpdateWidget(old);
+    if (old.filter != widget.filter) _filter = widget.filter;
+  }
 
   @override
   void initState() {
@@ -122,8 +173,6 @@ class _SchemasSectionState extends State<SchemasSection> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _Header(),
-            const SizedBox(height: 16),
             _toolbar(context, data),
             const SizedBox(height: 16),
             if (data == null)
@@ -140,64 +189,75 @@ class _SchemasSectionState extends State<SchemasSection> {
 
   Widget _toolbar(BuildContext context, SchemasData? data) {
     final c = context.colors;
+    final all = data == null ? const <ConfdbSchema>[] : _merged(data);
+    int count(SchemaFilter f) => data == null ? 0 : all.where((s) => _passes(f, schemaFacts(s, data, context.store))).length;
     return Wrap(
       spacing: 12,
       runSpacing: 12,
       crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.spaceBetween,
       children: [
-        SizedBox(
-          width: 360,
-          child: TextField(
-            controller: _search,
-            enabled: data != null,
-            decoration: InputDecoration(
-              hintText: 'Search schemas',
-              prefixIcon: const Icon(AppIcons.search),
-              contentPadding: const EdgeInsets.symmetric(vertical: 11),
-              filled: false,
-              border: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
-              enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
-              disabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
-              focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.primary, width: 2)),
-            ),
-          ),
-        ),
         Wrap(
           spacing: 12,
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (context.store.signedIn)
-              SecondaryButton(
-                label: 'Refresh Store',
-                icon: AppIcons.retry,
-                busy: context.store.loading,
-                onPressed: context.store.reloadSchemas,
+            SizedBox(
+              width: 300,
+              child: TextField(
+                controller: _search,
+                enabled: data != null,
+                decoration: InputDecoration(
+                  hintText: 'Search schemas',
+                  prefixIcon: const Icon(AppIcons.search),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  filled: false,
+                  border: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
+                  enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
+                  disabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.outlineVariant)),
+                  focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: c.primary, width: 2)),
+                ),
               ),
-            SecondaryButton(label: 'Import', icon: AppIcons.upload, onPressed: () => importSchemaFromDisk(context)),
+            ),
+            SegmentedButton<SchemaFilter>(
+              showSelectedIcon: false,
+              segments: [
+                for (final (f, label) in const [
+                  (SchemaFilter.all, 'All'),
+                  (SchemaFilter.drafts, 'Drafts'),
+                  (SchemaFilter.problems, 'Problems'),
+                  (SchemaFilter.outOfSync, 'Out of sync'),
+                ])
+                  ButtonSegment(value: f, label: Text(data == null ? label : '$label ${count(f)}')),
+              ],
+              selected: {_filter},
+              onSelectionChanged: data == null ? null : (v) => setState(() => _filter = v.first),
+            ),
           ],
         ),
+        if (context.store.signedIn)
+          SecondaryButton(
+            label: 'Refresh Store',
+            icon: AppIcons.retry,
+            busy: context.store.loading,
+            onPressed: context.store.reloadSchemas,
+          ),
       ],
     );
   }
 
-  /// Why the Snap Store column is empty: signed out, or the Store failed.
+  static bool _passes(SchemaFilter f, SchemaFacts facts) => switch (f) {
+    SchemaFilter.all => true,
+    SchemaFilter.drafts => facts.draft != null,
+    SchemaFilter.problems => facts.issues.isNotEmpty,
+    SchemaFilter.outOfSync => facts.outOfSync,
+  };
+
+  /// Why the Store stage can't be compared: the Store failed. Being signed
+  /// out is explained on Home (and by each row's Store badge).
   Widget? _storeMessage(BuildContext context) {
     final store = context.store;
-    final session = store.session;
-    if (session != null && !session.signedIn) {
-      return InlineMessage(
-        kind: MessageKind.info,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        title: 'Not signed in to the Snap Store',
-        body: CodeText(
-          session.detail ?? 'Sign in to see the schemas registered to your account, install them here, and push new revisions.',
-        ),
-        actions: [OnContainerButton(label: 'Sign in', icon: AppIcons.signIn, onPressed: () => showStoreLoginDialog(context))],
-      );
-    }
-    if (store.error != null && store.schemas == null) {
+    if (store.signedIn && store.error != null && store.schemas == null) {
       return InlineMessage(
         kind: MessageKind.warning,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -244,14 +304,22 @@ class _SchemasSectionState extends State<SchemasSection> {
     final q = _search.text.trim().toLowerCase();
     final shown = all.where((s) {
       if (q.isNotEmpty && !s.id.path.toLowerCase().contains(q) && !s.summary.toLowerCase().contains(q)) return false;
-      return true;
+      return _passes(_filter, schemaFacts(s, data, context.store));
     }).toList();
     if (shown.isEmpty) {
       return EmptyState(
         icon: AppIcons.search,
         title: 'No schemas match',
         body: Text('${plural(all.length, 'schema')} in total.'),
-        actions: [SecondaryButton(label: 'Clear search', onPressed: () => setState(_search.clear))],
+        actions: [
+          SecondaryButton(
+            label: 'Show all',
+            onPressed: () => setState(() {
+              _search.clear();
+              _filter = SchemaFilter.all;
+            }),
+          ),
+        ],
       );
     }
     final groups = <String, List<ConfdbSchema>>{};
@@ -260,23 +328,6 @@ class _SchemasSectionState extends State<SchemasSection> {
     }
     return _SchemaTable(groups: groups, data: data, store: context.store);
   }
-}
-
-class _Header extends StatelessWidget {
-  const _Header();
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('Schemas', style: context.text.titleLarge),
-      const SizedBox(height: 4),
-      Text(
-        'Signed confdb-schema assertions on this device and in the Snap Store, and your local drafts.',
-        style: context.text.bodyMedium?.copyWith(color: context.colors.onSurfaceVariant),
-      ),
-    ],
-  );
 }
 
 class _SchemaTable extends StatefulWidget {
@@ -304,21 +355,12 @@ class _SchemaTableState extends State<_SchemaTable> {
       children: [
         Expanded(flex: 10, child: w[0]),
         const SizedBox(width: 16),
-        Expanded(flex: 16, child: w[1]),
+        Expanded(flex: 14, child: w[1]),
         const SizedBox(width: 16),
-        SizedBox(width: 80, child: w[2]),
+        SizedBox(width: 470, child: w[2]),
         const SizedBox(width: 16),
         Expanded(flex: 10, child: w[3]),
-        const SizedBox(width: 16),
-        Expanded(flex: 12, child: w[4]),
-        const SizedBox(width: 16),
-        SizedBox(width: 150, child: w[5]),
-        const SizedBox(width: 16),
-        Expanded(flex: 10, child: w[6]),
-        const SizedBox(width: 16),
-        // Untitled: a badge when a signed schema has unsigned draft changes.
-        SizedBox(width: 132, child: w[7]),
-        SizedBox(width: 40, child: w[8]),
+        SizedBox(width: 40, child: w[4]),
       ],
     );
 
@@ -327,7 +369,7 @@ class _SchemaTableState extends State<_SchemaTable> {
       container: true,
       child: SectionCard(
         child: MinWidthScroll(
-          minWidth: 1180,
+          minWidth: 1100,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -339,8 +381,7 @@ class _SchemaTableState extends State<_SchemaTable> {
                   border: Border(bottom: BorderSide(color: c.outlineVariant)),
                 ),
                 child: cells([
-                  for (final h in ['Name', 'Summary', 'Revision', 'Custodian', 'Signature', 'Snap Store', 'Lint']) Text(h, style: head),
-                  const SizedBox.shrink(),
+                  for (final h in ['Name', 'Summary', 'Lifecycle', 'Custodian']) Text(h, style: head),
                   const SizedBox.shrink(),
                 ]),
               ),
@@ -388,14 +429,12 @@ class _SchemaTableState extends State<_SchemaTable> {
 
   Widget _row(BuildContext context, ConfdbSchema s, Widget Function(List<Widget>) cells) {
     final c = context.colors;
-    final draft = data.drafts.where((d) => d.id == s.id).firstOrNull;
-    final device = data.schemas.where((d) => d.id == s.id).firstOrNull;
+    final facts = schemaFacts(s, data, store);
+    final draft = facts.draft;
+    final device = facts.device;
     // Listed only because the Snap Store has it.
     final storeOnly = device == null && draft == null;
-    final linted = draft ?? s;
     final custodians = custodiansOf(s.id, data.snaps);
-    // A draft of a new schema is already marked "Local draft" under Signature.
-    final changes = draft == null || s.revision == null ? 0 : diffSchemas(s, draft).length;
     final open = s.builtIn || storeOnly ? null : () => context.app.go(SchemaEditorRoute(s.id));
     final inStore = store.schema(s.id);
     final sync = store.compare(s.id, device);
@@ -430,42 +469,55 @@ class _SchemaTableState extends State<_SchemaTable> {
       ],
     ];
     return Container(
-      constraints: const BoxConstraints(minHeight: 60),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      constraints: const BoxConstraints(minHeight: 52),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.outlineVariant)),
       ),
       child: cells([
-        Align(
-          alignment: Alignment.centerLeft,
-          child: open == null
-              ? Text(s.id.name, style: context.text.bodyMedium?.mono.copyWith(fontWeight: FontWeight.w500))
-              : TextButton(
-                  onPressed: open,
-                  style: TextButton.styleFrom(
-                    foregroundColor: c.onSurface,
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(0, 40),
-                    textStyle: context.text.bodyMedium?.mono.copyWith(
-                      fontWeight: FontWeight.w500,
-                      decoration: TextDecoration.underline,
-                      decorationColor: c.outlineVariant,
-                    ),
-                  ),
-                  child: Text(s.id.name),
-                ),
+        Row(
+          children: [
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: open == null
+                    ? Text(s.id.name, style: context.text.bodyMedium?.mono.copyWith(fontWeight: FontWeight.w500))
+                    : TextButton(
+                        onPressed: open,
+                        style: TextButton.styleFrom(
+                          foregroundColor: c.onSurface,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 40),
+                          textStyle: context.text.bodyMedium?.mono.copyWith(
+                            fontWeight: FontWeight.w500,
+                            decoration: TextDecoration.underline,
+                            decorationColor: c.outlineVariant,
+                          ),
+                        ),
+                        child: Text(s.id.name),
+                      ),
+              ),
+            ),
+            if (facts.issues.isNotEmpty) ...[const SizedBox(width: 8), _lintMark(context, facts.issues)],
+          ],
         ),
         Text(s.summary, style: context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-        Text(
-          s.builtIn
-              ? 'built-in'
-              : s.revision != null
-              ? 'rev ${s.revision}'
-              : storeOnly
-              ? '—'
-              : 'draft',
-          style: context.text.bodyMedium?.mono,
-        ),
+        s.builtIn
+            ? const Align(
+                alignment: Alignment.centerLeft,
+                child: StatusBadge.neutral('Built-in · provided by snapd', icon: AppIcons.lock),
+              )
+            : Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 4,
+                children: [
+                  _draftStage(facts),
+                  const _StageLink(),
+                  _deviceStage(facts),
+                  const _StageLink(),
+                  _storeCell(context, s, device, inStore, sync, onPush: canPush ? () => _push(context, device!) : null),
+                ],
+              ),
         if (storeOnly)
           // Custodians are snaps on this device; the schema isn't here yet.
           Tooltip(
@@ -479,34 +531,6 @@ class _SchemaTableState extends State<_SchemaTable> {
             alignment: Alignment.centerLeft,
             child: CustodianBadge(schema: draft ?? s, snaps: data.snaps, short: true),
           ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            if (s.builtIn)
-              const StatusBadge.neutral('Built-in', icon: AppIcons.lock)
-            else if (s.revision != null || storeOnly)
-              const StatusBadge.success('Signed', icon: AppIcons.verified)
-            else
-              // Only a draft so far: nothing signed yet.
-              const StatusBadge.info('Local draft', icon: AppIcons.edit),
-          ],
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _storeCell(context, s, device, inStore, sync, onPush: canPush ? () => _push(context, device!) : null),
-        ),
-        Align(alignment: Alignment.centerLeft, child: lintBadge(lintSchema(linted))),
-        if (changes == 0)
-          const SizedBox.shrink()
-        else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Tooltip(
-              message: '${plural(changes, 'change')} not signed yet',
-              child: const StatusBadge.info('Draft changes', icon: AppIcons.edit),
-            ),
-          ),
         if (actions.isEmpty)
           const SizedBox.shrink()
         else
@@ -516,6 +540,63 @@ class _SchemaTableState extends State<_SchemaTable> {
             itemBuilder: (_) => actions,
           ),
       ]),
+    );
+  }
+
+  /// Lint problems as one icon next to the name, the details in its tooltip.
+  Widget _lintMark(BuildContext context, List<LintIssue> issues) {
+    final errors = issues.where((i) => i.isError).length;
+    final label = lintBadge(issues).label;
+    return Tooltip(
+      message: '$label\n${issues.take(3).map((i) => '• ${i.message}').join('\n')}',
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: Icon(
+          errors > 0 ? AppIcons.error : AppIcons.warning,
+          size: 16,
+          color: errors > 0 ? context.colors.error : context.status.warning,
+        ),
+      ),
+    );
+  }
+
+  /// The local draft's stage: unsigned changes, a new schema, or none.
+  /// The draft's stage. [SchemasData.drafts] holds only drafts that count
+  /// (see [isPendingDraft]), so a draft here is new or has changes.
+  Widget _draftStage(SchemaFacts f) {
+    final draft = f.draft;
+    final lint = f.errors > 0 ? ' · ${plural(f.errors, 'error')}' : '';
+    if (draft == null) {
+      return const Tooltip(
+        message: 'No local draft',
+        child: StatusBadge.neutral('No draft', icon: AppIcons.dash),
+      );
+    }
+    if (f.device == null) {
+      return Tooltip(
+        message: 'Not signed yet$lint',
+        child: StatusBadge.info('Local draft', icon: AppIcons.edit),
+      );
+    }
+    return Tooltip(
+      message: '${f.draftChanges == 0 ? 'Unsigned changes' : '${plural(f.draftChanges, 'change')} not signed yet'}$lint',
+      child: const StatusBadge.warning('Draft changes', icon: AppIcons.edit),
+    );
+  }
+
+  /// The revision acknowledged on this device.
+  Widget _deviceStage(SchemaFacts f) {
+    final rev = f.device?.revision;
+    if (rev == null) {
+      return const Tooltip(
+        message: 'Not acknowledged on this device',
+        child: StatusBadge.neutral('Not on device', icon: AppIcons.dash),
+      );
+    }
+    return Tooltip(
+      message: 'Signed revision $rev is acknowledged on this device',
+      child: StatusBadge.success('Device · rev $rev', icon: AppIcons.verified),
     );
   }
 
@@ -534,27 +615,29 @@ class _SchemaTableState extends State<_SchemaTable> {
     StoreSync sync, {
     VoidCallback? onPush,
   }) {
-    final c = context.colors;
-    final muted = context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant);
     Widget tip(String message, Widget child) => Tooltip(message: message, child: child);
     if (s.builtIn) return const SizedBox.shrink();
-    if (!store.signedIn) return tip('Not signed in to the Snap Store', Text('—', style: muted));
-    if (store.busy(s.id)) {
-      return Row(
-        children: [
-          SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.secondary)),
-          const SizedBox(width: 8),
-          Text('Working…', style: muted),
-        ],
+    // The Store stage is always a badge, so the lifecycle never ends in a bare link.
+    if (!store.signedIn) {
+      return tip(
+        'Sign in to the Snap Store to compare with its revision',
+        const StatusBadge.neutral('Store · signed out', icon: AppIcons.storeOff),
       );
     }
+    if (store.busy(s.id)) return const StatusBadge.running('Store · working…');
     if (store.schemas == null) {
-      return store.loading ? Text('Checking…', style: muted) : tip('${store.error ?? 'Not loaded'}', Text('—', style: muted));
+      return store.loading
+          ? const StatusBadge.running('Store · checking…')
+          : tip('${store.error ?? 'Not loaded'}', const StatusBadge.neutral('Store · unavailable', icon: AppIcons.storeOff));
     }
     final theirs = inStore?.revision;
     final ours = device?.revision;
     return switch (sync) {
-      StoreSync.unknown => const SizedBox.shrink(),
+      // Neither this device nor the Store has a signed revision: a new draft.
+      StoreSync.unknown => tip(
+        'Never signed, so not in the Snap Store',
+        const StatusBadge.neutral('Not in Store', icon: AppIcons.storeOff),
+      ),
       StoreSync.inSync => tip(
         'The Snap Store has the same revision as this device.',
         StatusBadge.success(theirs == null ? 'In Store' : 'In Store · rev $theirs', icon: AppIcons.storeSynced),
@@ -697,4 +780,13 @@ class _SchemaTableState extends State<_SchemaTable> {
       showConfirmation(context, Text(context.aliased(isNew ? 'Deleted draft ${draft.id.path}' : 'Discarded draft of ${draft.id.path}')));
     }
   }
+}
+
+/// The short line between two lifecycle stages.
+class _StageLink extends StatelessWidget {
+  const _StageLink();
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: 12, height: 1, margin: const EdgeInsets.symmetric(horizontal: 4), color: context.colors.outlineVariant);
 }

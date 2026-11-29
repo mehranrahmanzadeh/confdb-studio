@@ -46,7 +46,7 @@ void main() {
   });
 
   testWidgets('the schemas table collapses and re-expands an account\'s schemas', (tester) async {
-    await open(tester, FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero)), const OverviewRoute());
+    await open(tester, FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero)), const SchemasRoute());
     expect(find.text('network'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel(RegExp('^Collapse $acmeAccountId\$')));
     await tester.pumpAndSettle();

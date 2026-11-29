@@ -6,19 +6,38 @@ manage which snaps reach which views, and follow every change.
 
 ## Screenshots
 
-### Overview
+The rail has Home, Schemas, Data, Snaps, Remote, Activity and Keys. The status
+bar along the bottom shows snapd, the account and Store login, lint problems,
+staged values and remote requests still waiting; each count opens where it's
+from. **Ctrl+K** opens a command palette that jumps to
+any schema, view, key, storage path, snap or device, or runs a command.
 
-![Confdb Studio overview](docs/screenshots/overview.png)
+### Home
+
+What needs a decision, each with its fix: lint problems, plugs that aren't
+connected, devices that refused a remote request, and schemas whose device
+and Store revisions differ. Below, drafts and remote requests to continue,
+and snapd's latest confdb changes.
+
+![Confdb Studio home](docs/screenshots/home.png)
 
 ### Schemas
+
+Each schema's lifecycle in one column: its local draft, the revision
+acknowledged on this device, and the Snap Store's. Filter to drafts, schemas
+with problems, or ones out of sync with the Store.
 
 ![Confdb schemas list](docs/screenshots/schemas.png)
 
 ### Schema Editor
 
-Each rule card maps a request path to a storage path, with access and (for
-maps) field-selection controls below. The Storage pane has separate Tree,
-JSON, and Aliases tabs; use Aliases to create and manage reusable types.
+The editor keeps its steps: Schema → Preview → Signing key → Sign →
+Playground. On the Schema step, views are on the left, rules in the middle and
+storage on the right. In a wide pane each rule is one row (request path →
+storage path, access, and for maps the exposed fields); in a narrow one it
+stacks. Problems are docked below the rules with their fixes. The Storage
+pane has separate Tree, JSON, and Aliases tabs; use Aliases to create and
+manage reusable types.
 
 Import shows the full original assertion or JSON file before creating a local
 draft, including its storage body and any signature. Assertion imports accept
@@ -29,13 +48,39 @@ tours. You can still use **Help → Replay page tooltips** at any time.
 
 ![Confdb schema editor](docs/screenshots/schema_editor.png)
 
-### Data Explorer
+### Data
+
+Views by schema on the left, with a key search across all of them. The
+inspector shows a value's storage path, its other views, constraints, and
+which snaps can see it.
 
 ![Confdb data explorer](docs/screenshots/data.png)
 
-### Access
+### Snaps
 
-![Confdb access management](docs/screenshots/access.png)
+Snaps with confdb plugs, by snap (each plug with a switch to connect or
+disconnect it) or by view (custodian and observers), or as the full map.
+**Diagnose** checks why a snap can't read a value and offers the fix.
+
+![Confdb snaps](docs/screenshots/snaps.png)
+
+### Remote
+
+![Confdb remote devices](docs/screenshots/remote.png)
+
+### Activity
+
+snapd's confdb changes: values set through views and confdb plugs connected,
+newest first. A row opens to its steps, hook output and rollback; a change a
+custodian rejected is marked as rejected, not just failed.
+
+![Confdb activity](docs/screenshots/activity.png)
+
+### Keys
+
+The signing keys in the keyring `snap sign` uses, with their Snap Store
+registration. Create and register keys here or from the editor's Signing key
+step.
 
 ## Run
 
@@ -43,7 +88,7 @@ tours. You can still use **Help → Replay page tooltips** at any time.
 flutter run -d linux                                  # sample data (default)
 flutter run -d linux --dart-define=CONFDB_BACKEND=rest   # snapd on /run/snapd.socket
 flutter run -d linux --dart-define=CONFDB_BACKEND=rest \
-  --dart-define=CONFDB_STORE_URL=http://test-store.lxd   # default Store for the Remote tab
+  --dart-define=CONFDB_STORE_URL=http://test-store.lxd   # default Store for the Remote page
 ```
 
 ## Snap
@@ -85,7 +130,7 @@ login lives in `store.json` under the app data dir.
 
 ## Remote devices
 
-The **Remote** tab reads and writes confdb on other devices through the
+The **Remote** page reads and writes confdb on other devices through the
 Store's message service. Studio signs a `request-message` assertion
 (`message-kind: confdb`, a `get` or `set` body) with `snap sign`, sends it on
 a message session (`POST <store>/publishergw/v1/brand/<account>/messages/sessions`
@@ -115,7 +160,7 @@ with the next message sent in it. Removing a session removes it from the
 service, dropping requests devices haven't collected yet. The first message
 opens a "Default session" when there's none.
 
-Open **Settings** on the tab to set:
+Open **Settings** on the page to set:
 
 - **Store URL**: e.g. `http://test-store.lxd`. Defaults to
   `CONFDB_STORE_URL` (`--dart-define` or environment). The API path is
@@ -136,7 +181,7 @@ Open **Settings** on the tab to set:
   requests stay valid.
 
 Settings, devices, session names and request history are saved in
-`remote.json` under the app data dir. With the default sample backend, the tab uses made-up devices that
+`remote.json` under the app data dir. With the default sample backend, the page uses made-up devices that
 answer after a few seconds.
 
 Each device needs the schema, remote device management, and a delegation of
@@ -157,7 +202,7 @@ A device without the delegation answers `unauthorized`.
 flutter analyze
 flutter test                                    # unit + widget tests
 flutter test test/visual --update-goldens --dart-define=SCREENSHOTS=/abs/dir
-                                                # renders 39 screen states to PNGs
+                                                # renders 80 screen states to PNGs
 flutter test test/integration --dart-define=SNAPD_IT=true
                                                 # read-only checks against local snapd
                                                 # (a view read may show a polkit prompt)

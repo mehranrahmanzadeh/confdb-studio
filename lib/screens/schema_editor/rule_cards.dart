@@ -181,6 +181,30 @@ class _RuleCardsState extends State<RuleCards> {
 
   void _add() => widget.onChanged([...rules, const ViewRule(request: '', storage: '', access: RuleAccess.read)]);
 
+  /// From this width each rule is one row under shared column headers;
+  /// narrower, each rule stacks its paths above its dropdowns.
+  static const _rowLayoutMinWidth = 600.0;
+  static const _dragWidth = 24.0, _deleteWidth = 40.0, _gap = 8.0, _arrowWidth = 36.0, _accessWidth = 136.0;
+
+  /// The column headers above one-row rules.
+  Widget _headers(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(9, 0, 9, 6),
+    child: Row(
+      children: [
+        const SizedBox(width: _dragWidth + _gap),
+        Expanded(child: Text('Request path', style: tableHeaderStyle(context))),
+        const SizedBox(width: _arrowWidth),
+        Expanded(child: Text('Storage path', style: tableHeaderStyle(context))),
+        const SizedBox(width: _gap),
+        SizedBox(
+          width: _accessWidth,
+          child: Text('Access', style: tableHeaderStyle(context)),
+        ),
+        const SizedBox(width: _gap + _deleteWidth),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -205,15 +229,26 @@ class _RuleCardsState extends State<RuleCards> {
                       style: context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant),
                     ),
                   )
-                : ReorderableListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    buildDefaultDragHandles: false,
-                    proxyDecorator: (child, index, animation) =>
-                        Material(color: Colors.transparent, elevation: 4, borderRadius: BorderRadius.circular(8), child: child),
-                    itemCount: rules.length,
-                    onReorderItem: _reorder,
-                    itemBuilder: (context, i) => _card(context, i, key: _cards[i]),
+                : LayoutBuilder(
+                    builder: (context, box) {
+                      final row = box.maxWidth >= _rowLayoutMinWidth;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (row) _headers(context),
+                          ReorderableListView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            buildDefaultDragHandles: false,
+                            proxyDecorator: (child, index, animation) =>
+                                Material(color: Colors.transparent, elevation: 4, borderRadius: BorderRadius.circular(8), child: child),
+                            itemCount: rules.length,
+                            onReorderItem: _reorder,
+                            itemBuilder: (context, i) => _card(context, i, key: _cards[i], row: row),
+                          ),
+                        ],
+                      );
+                    },
                   ),
           ),
           const SizedBox(height: 8),
@@ -229,7 +264,7 @@ class _RuleCardsState extends State<RuleCards> {
     );
   }
 
-  Widget _card(BuildContext context, int i, {required Key key}) {
+  Widget _card(BuildContext context, int i, {required Key key, required bool row}) {
     final c = context.colors;
     final r = rules[i];
     final missing = widget.issues
@@ -452,6 +487,83 @@ class _RuleCardsState extends State<RuleCards> {
       ],
     );
 
+    final tint = missing != null
+        ? Color.alphaBlend(c.errorContainer.withValues(alpha: 0.35), c.surfaceContainerLowest)
+        : (highlight || storageSelected ? Color.alphaBlend(c.secondaryContainer.withValues(alpha: 0.3), c.surfaceContainerLowest) : null);
+    final handle = SizedBox(
+      width: dragWidth,
+      height: 40,
+      child: ReorderableDragStartListener(
+        index: i,
+        child: Semantics(
+          label: 'Reorder rule ${r.request}',
+          button: true,
+          container: true,
+          excludeSemantics: true,
+          child: Icon(AppIcons.dragHandle, size: 18, color: c.onSurfaceVariant),
+        ),
+      ),
+    );
+    final delete = SizedBox(
+      width: deleteWidth,
+      height: 40,
+      child: IconButton(
+        tooltip: 'Delete rule ${r.request} · Ctrl+Backspace',
+        onPressed: () => _delete(i),
+        icon: const Icon(AppIcons.delete, size: 20),
+      ),
+    );
+
+    if (row) {
+      return Padding(
+        key: key,
+        padding: EdgeInsets.only(bottom: i == rules.length - 1 ? 0 : 4),
+        child: Semantics(
+          label: 'Rule ${r.request.isEmpty ? 'new' : r.request}',
+          container: true,
+          child: SectionCard(
+            radius: 8,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            color: tint,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    handle,
+                    const SizedBox(width: actionGap),
+                    Expanded(child: request),
+                    SizedBox(
+                      width: arrowWidth,
+                      height: 40,
+                      child: ExcludeSemantics(child: Icon(AppIcons.next, size: 18, color: c.onSurfaceVariant)),
+                    ),
+                    Expanded(child: storage),
+                    const SizedBox(width: actionGap),
+                    SizedBox(width: _accessWidth, child: access),
+                    const SizedBox(width: actionGap),
+                    delete,
+                  ],
+                ),
+                if (fields != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(dragWidth + actionGap, 4, 0, 4),
+                    child: Row(
+                      children: [
+                        Text('Fields', style: tableHeaderStyle(context)),
+                        const SizedBox(width: 12),
+                        ConstrainedBox(constraints: const BoxConstraints(maxWidth: 280), child: fields),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       key: key,
       padding: EdgeInsets.only(bottom: i == rules.length - 1 ? 0 : 8),
@@ -461,11 +573,7 @@ class _RuleCardsState extends State<RuleCards> {
         child: SectionCard(
           radius: 8,
           padding: const EdgeInsets.all(12),
-          color: missing != null
-              ? Color.alphaBlend(c.errorContainer.withValues(alpha: 0.35), c.surfaceContainerLowest)
-              : (highlight || storageSelected
-                    ? Color.alphaBlend(c.secondaryContainer.withValues(alpha: 0.3), c.surfaceContainerLowest)
-                    : null),
+          color: tint,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -483,20 +591,7 @@ class _RuleCardsState extends State<RuleCards> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: dragWidth,
-                    height: 40,
-                    child: ReorderableDragStartListener(
-                      index: i,
-                      child: Semantics(
-                        label: 'Reorder rule ${r.request}',
-                        button: true,
-                        container: true,
-                        excludeSemantics: true,
-                        child: Icon(AppIcons.dragHandle, size: 18, color: c.onSurfaceVariant),
-                      ),
-                    ),
-                  ),
+                  handle,
                   const SizedBox(width: actionGap),
                   Expanded(child: request),
                   SizedBox(
@@ -506,15 +601,7 @@ class _RuleCardsState extends State<RuleCards> {
                   ),
                   Expanded(child: storage),
                   const SizedBox(width: actionGap),
-                  SizedBox(
-                    width: deleteWidth,
-                    height: 40,
-                    child: IconButton(
-                      tooltip: 'Delete rule ${r.request} · Ctrl+Backspace',
-                      onPressed: () => _delete(i),
-                      icon: const Icon(AppIcons.delete, size: 20),
-                    ),
-                  ),
+                  delete,
                 ],
               ),
               const SizedBox(height: 12),

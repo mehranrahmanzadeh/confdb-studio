@@ -8,11 +8,10 @@ import '../widgets/app_icons.dart';
 import 'account_button.dart';
 import 'help_button.dart';
 import 'product_tour.dart';
-import 'snapd_status.dart';
 
-/// Rail.dc.html: Overview (with the schemas), Data, Access, plus Remote (with
-/// the number of requests waiting for devices). Icons only (with
-/// tooltips) when compact.
+/// The destinations: Home, Schemas, Data, Snaps, Remote (with the number of
+/// requests waiting for devices), Activity and Keys. Icons only (with
+/// tooltips) when compact. snapd's status lives in the status bar.
 class AppRail extends StatelessWidget {
   const AppRail({super.key, required this.selected, required this.onSelected, required this.compact});
 
@@ -21,23 +20,26 @@ class AppRail extends StatelessWidget {
   final bool compact;
 
   static const _items = [
-    (Destination.overview, 'Schema', AppIcons.schemas, AppIcons.schemasSelected),
+    (Destination.home, 'Home', AppIcons.home, AppIcons.homeSelected),
+    (Destination.schemas, 'Schemas', AppIcons.schemas, AppIcons.schemasSelected),
     (Destination.data, 'Data', AppIcons.data, AppIcons.dataSelected),
-    (Destination.access, 'Access', AppIcons.access, AppIcons.accessSelected),
+    (Destination.snaps, 'Snaps', AppIcons.access, AppIcons.accessSelected),
     (Destination.remote, 'Remote', AppIcons.remote, AppIcons.remoteSelected),
+    (Destination.activity, 'Activity', AppIcons.activity, AppIcons.activitySelected),
+    (Destination.keys, 'Keys', AppIcons.key, AppIcons.keySelected),
   ];
 
   static const _tourCopy = {
-    Destination.overview: ('Schemas', 'Every schema you own or can see lives here, local and Snap Store alike.'),
+    Destination.schemas: ('Schemas', 'Every schema you own or can see lives here, local and Snap Store alike.'),
     Destination.data: ('Data', 'Browse and edit the live confdb data behind each view.'),
-    Destination.access: ('Access', 'See which snaps plug which views, and manage who can read or write what.'),
+    Destination.snaps: ('Snaps', 'See which snaps plug which views, connect them, and find out why one can’t reach a value.'),
     Destination.remote: ('Remote', 'Read and change confdb on your devices through the Snap Store\'s message service.'),
   };
 
   static final _tourKeys = {
-    Destination.overview: TourKeys.railSchema,
+    Destination.schemas: TourKeys.railSchema,
     Destination.data: TourKeys.railData,
-    Destination.access: TourKeys.railAccess,
+    Destination.snaps: TourKeys.railSnaps,
     Destination.remote: TourKeys.railRemote,
   };
 
@@ -48,7 +50,9 @@ class AppRail extends StatelessWidget {
       Widget glyph = Icon(i);
       if (d == Destination.remote) glyph = _RemoteBadge(child: glyph);
       final plain = compact ? Tooltip(message: label, child: glyph) : glyph;
-      final (title, description) = _tourCopy[d]!;
+      final copy = _tourCopy[d];
+      if (copy == null) return plain;
+      final (title, description) = copy;
       return tourShowcase(context, key: _tourKeys[d]!, title: title, description: description, child: plain);
     }
 
@@ -65,7 +69,7 @@ class AppRail extends StatelessWidget {
             children: [
               AccountButton(compact: compact),
               HelpButton(compact: compact),
-              SnapdStatus(compact: compact),
+              const SizedBox(height: 8),
             ],
           ),
           trailingAtBottom: true,

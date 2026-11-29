@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/models.dart';
 
-enum Destination { overview, data, access, remote }
+enum Destination { home, schemas, data, snaps, remote, activity, keys }
 
 /// Where the app is. Each route knows its rail destination.
 sealed class AppRoute {
@@ -10,20 +10,32 @@ sealed class AppRoute {
   Destination get destination;
 }
 
-class OverviewRoute extends AppRoute {
-  const OverviewRoute({this.justEnabled = false});
+/// What needs attention, what to continue, and recent changes.
+class HomeRoute extends AppRoute {
+  const HomeRoute({this.justEnabled = false});
 
   /// Shows the "Confdb enabled" confirmation once, right after enabling.
   final bool justEnabled;
   @override
-  Destination get destination => Destination.overview;
+  Destination get destination => Destination.home;
 }
+
+/// Every schema: acknowledged, drafts and the Snap Store's.
+class SchemasRoute extends AppRoute {
+  const SchemasRoute({this.filter = SchemaFilter.all});
+  final SchemaFilter filter;
+  @override
+  Destination get destination => Destination.schemas;
+}
+
+/// The Schemas page's quick filters.
+enum SchemaFilter { all, drafts, problems, outOfSync }
 
 class OnboardingRoute extends AppRoute {
   const OnboardingRoute({this.choose = false});
   final bool choose;
   @override
-  Destination get destination => Destination.overview;
+  Destination get destination => choose ? Destination.schemas : Destination.home;
 }
 
 /// A schema being authored: the editor, then its playground step.
@@ -32,9 +44,8 @@ sealed class AuthoringRoute extends AppRoute {
   SchemaId get id;
   String? get view;
 
-  /// Schemas are listed on the overview.
   @override
-  Destination get destination => Destination.overview;
+  Destination get destination => Destination.schemas;
 }
 
 class SchemaEditorRoute extends AuthoringRoute {
@@ -89,26 +100,54 @@ class DataRoute extends AppRoute {
   Destination get destination => Destination.data;
 }
 
-class AccessRoute extends AppRoute {
-  const AccessRoute({this.snap, this.whyPath});
+/// Snaps with confdb plugs: their connections, and why one can't reach a
+/// value.
+class SnapsRoute extends AppRoute {
+  const SnapsRoute({this.snap, this.whyPath, this.pivot = SnapsPivot.bySnap});
   final String? snap;
+
+  /// Opens the diagnosis for [snap] reading this storage path.
   final String? whyPath;
+  final SnapsPivot pivot;
   @override
-  Destination get destination => Destination.access;
+  Destination get destination => Destination.snaps;
 }
+
+/// How the Snaps page groups connections.
+enum SnapsPivot { bySnap, byView, map }
 
 /// Confdb on other devices, through the Store's message service.
 class RemoteRoute extends AppRoute {
-  const RemoteRoute({this.device});
+  const RemoteRoute({this.device, this.compose = false});
 
   /// Device ID whose activity is shown first.
   final String? device;
+
+  /// Opens New message on arrival.
+  final bool compose;
   @override
   Destination get destination => Destination.remote;
 }
 
+/// snapd's confdb changes, newest first.
+class ActivityRoute extends AppRoute {
+  const ActivityRoute({this.change});
+
+  /// A change to show expanded.
+  final int? change;
+  @override
+  Destination get destination => Destination.activity;
+}
+
+/// The signing keys in the host keyring and their Snap Store registration.
+class KeysRoute extends AppRoute {
+  const KeysRoute();
+  @override
+  Destination get destination => Destination.keys;
+}
+
 class AppController extends ChangeNotifier {
-  AppController({AppRoute initial = const OverviewRoute()}) : _route = initial;
+  AppController({AppRoute initial = const HomeRoute()}) : _route = initial;
 
   AppRoute _route;
   String? _account;
@@ -136,10 +175,13 @@ class AppController extends ChangeNotifier {
   }
 
   void goTo(Destination d) => go(switch (d) {
-    Destination.overview => const OverviewRoute(),
+    Destination.home => const HomeRoute(),
+    Destination.schemas => const SchemasRoute(),
     Destination.data => const DataRoute(),
-    Destination.access => const AccessRoute(),
+    Destination.snaps => const SnapsRoute(),
     Destination.remote => const RemoteRoute(),
+    Destination.activity => const ActivityRoute(),
+    Destination.keys => const KeysRoute(),
   });
 
   /// Schema editor pane widths, kept for the session.

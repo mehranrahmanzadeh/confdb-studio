@@ -176,3 +176,30 @@ class _StoreLoginDialogState extends State<_StoreLoginDialog> {
     );
   }
 }
+
+/// "Not signed in to the Snap Store", with Sign in; nothing while signed in
+/// or before the login has been checked.
+class StoreSignInBanner extends StatelessWidget {
+  const StoreSignInBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final session = store.session;
+        if (session == null || session.signedIn) return const SizedBox.shrink();
+        return InlineMessage(
+          kind: MessageKind.info,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          title: 'Not signed in to the Snap Store',
+          body: CodeText(
+            session.detail ?? 'Sign in to see the schemas registered to your account, install them here, and push new revisions.',
+          ),
+          actions: [OnContainerButton(label: 'Sign in', icon: AppIcons.signIn, onPressed: () => showStoreLoginDialog(context))],
+        );
+      },
+    );
+  }
+}

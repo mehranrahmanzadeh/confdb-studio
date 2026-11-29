@@ -26,7 +26,7 @@ void main() {
   }
 
   testWidgets('Help sits below the profile and offers documentation and page tooltips', (tester) async {
-    await open(tester, const OverviewRoute());
+    await open(tester, const SchemasRoute());
     expect(
       tester.getCenter(find.byTooltip('Help')).dy,
       greaterThan(tester.getCenter(find.byTooltip('Signed in to the Snap Store as acme')).dy),
@@ -80,7 +80,7 @@ void main() {
   });
 
   testWidgets('dismissing all tips stops the tour, persists the choice and still allows replay', (tester) async {
-    await open(tester, const OverviewRoute());
+    await open(tester, const SchemasRoute());
     await tester.tap(find.text('Replay page tooltips'));
     await tester.pumpAndSettle();
     expect(find.text('Dismiss all tips'), findsOneWidget);
@@ -110,13 +110,13 @@ void main() {
   });
 
   test('tour selection uses the page, not its shared rail destination', () {
-    expect(ProductTour.keysForRoute(const OverviewRoute()), TourKeys.overview);
+    expect(ProductTour.keysForRoute(const SchemasRoute()), TourKeys.overview);
     expect(ProductTour.keysForRoute(const OnboardingRoute(choose: true)), TourKeys.choose);
     expect(ProductTour.keysForRoute(const SchemaEditorRoute(networkId)), TourKeys.editor);
     for (final route in <AppRoute>[
       const OnboardingRoute(),
       const DataRoute(),
-      const AccessRoute(),
+      const SnapsRoute(),
       const PreviewRoute(networkId, view: 'wifi-admin'),
       const SigningKeyRoute(networkId, view: 'wifi-admin'),
       const PlaygroundRoute(networkId, view: 'wifi-admin'),

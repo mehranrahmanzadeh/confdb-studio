@@ -47,7 +47,7 @@ class _EnableState extends State<_Enable> {
     });
     try {
       await scope.repository.enableConfdb();
-      scope.app.go(const OverviewRoute(justEnabled: true));
+      scope.app.go(const HomeRoute(justEnabled: true));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -481,7 +481,7 @@ class _ChooseState extends State<_Choose> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: () => app.go(const OverviewRoute()), child: const Text('Skip for now')),
+              TextButton(onPressed: () => app.go(const HomeRoute()), child: const Text('Skip for now')),
               const SizedBox(width: 8),
               tourShowcase(
                 context,

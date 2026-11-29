@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 
 /// Material equivalents of the design files' inline SVG icons (the `IC` maps).
 abstract final class AppIcons {
+  static const home = Icons.home_outlined;
+  static const homeSelected = Icons.home;
+  static const activity = Icons.history;
+  static const activitySelected = Icons.history;
+  static const keySelected = Icons.key;
   static const schemas = Icons.account_tree_outlined;
   static const schemasSelected = Icons.account_tree;
   static const data = Icons.storage_outlined;

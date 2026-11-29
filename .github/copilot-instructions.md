@@ -21,15 +21,17 @@ schemas, manage snap access, and publish schemas to the Snap Store.
 - `lib/data/models.dart` contains shared data types and error/change status
   types.
 - `lib/domain/` holds schema codecs, access analysis, path matching, value
-  editing, playground behavior, and Store comparison. Keep this logic
-  independent of Flutter widgets.
+  editing, playground behavior, Store comparison, and what Home lists as
+  needing attention. Keep this logic independent of Flutter widgets.
 - `lib/state/` contains app-wide controllers. `AppScope`
   (`lib/state/app_scope.dart`) exposes the repository and controllers through
   `BuildContext` extensions such as `context.repo`, `context.app`,
-  `context.staging`, and `context.store`.
-- `lib/screens/` is organized by feature; `lib/shell/` owns navigation, shared
-  chrome, and the pending-change tray. Routes and route state live in
-  `AppController`.
+  `context.staging`, `context.store`, and `context.workspace` (schemas,
+  drafts, snaps and snapd's changes shared by the shell and Home).
+- `lib/screens/` is organized by feature; `lib/shell/` owns navigation (the
+  rail's Home, Schemas, Data, Snaps, Remote, Activity and Keys), the status
+  bar, the Ctrl+K command palette, and the pending-change tray. Routes and
+  route state live in `AppController`.
 - `lib/widgets/` contains reusable UI pieces; `lib/theme/` contains app and
   design-handoff theme definitions.
 

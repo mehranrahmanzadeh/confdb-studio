@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../domain/access.dart';
+import '../snaps/snaps_screen.dart';
+
 import '../../data/models.dart';
 import '../../domain/analysis.dart';
 import '../../domain/paths.dart';
@@ -16,7 +19,7 @@ import '../../widgets/cli_disclosure.dart';
 import '../../widgets/code_text.dart';
 import '../../widgets/common.dart';
 import '../../widgets/status_badge.dart';
-import '../access/custodian_guide.dart';
+import '../snaps/custodian_guide.dart';
 import 'data_explorer_screen.dart';
 import 'view_values.dart';
 
@@ -255,6 +258,60 @@ class _EntryDetailState extends State<EntryDetail> {
         ..._editor(context, staged),
         const SizedBox(height: 16),
         Align(alignment: Alignment.centerLeft, child: CliDisclosure(command)),
+        if (!schema.builtIn) ...[const SizedBox(height: 24), _whoCanSee(context, schema)],
+      ],
+    );
+  }
+
+  /// The snaps whose views expose this value, and how far each reaches.
+  Widget _whoCanSee(BuildContext context, ConfdbSchema schema) {
+    final c = context.colors;
+    final s = context.status;
+    final reach = snapsReaching(schema, widget.ctx.snaps, e.rule.storage);
+    final muted = context.text.bodySmall?.copyWith(color: c.onSurfaceVariant);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Who can see this?', style: context.text.titleSmall),
+        const SizedBox(height: 8),
+        if (reach.isEmpty) Text('No snap plugs a view that exposes it.', style: muted),
+        for (final r in reach)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Icon(
+                  r.plug.state.isConnected ? AppIcons.link : AppIcons.unlink,
+                  size: 16,
+                  color: r.plug.state.isConnected ? s.success : s.warning,
+                ),
+                const SizedBox(width: 8),
+                Flexible(child: MonoText(r.plug.snap)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    [
+                      r.plug.role.label.toLowerCase(),
+                      r.access.label,
+                      if (r.plug.view != ref) 'via ${r.plug.view.view}',
+                      if (!r.plug.state.isConnected) 'not connected',
+                    ].join(' · '),
+                    style: muted,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TertiaryButton(
+            label: 'Diagnose a snap',
+            icon: AppIcons.help,
+            onPressed: () => showDiagnoseSheet(context, path: e.rule.storage),
+          ),
+        ),
       ],
     );
   }

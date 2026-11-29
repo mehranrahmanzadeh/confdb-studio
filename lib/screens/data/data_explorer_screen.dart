@@ -8,11 +8,14 @@ import '../../state/app_scope.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/common.dart';
-import '../../widgets/fields.dart';
+import '../../domain/access.dart';
+import '../../theme/confdb_theme.dart';
+import '../../util/format.dart';
+import '../../widgets/account_name.dart';
 import '../../widgets/loader.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/code_text.dart';
-import '../access/custodian_guide.dart';
+import '../snaps/custodian_guide.dart';
 import 'entry_detail.dart';
 import 'view_values.dart';
 import '../../state/account_names.dart';
@@ -123,7 +126,7 @@ class _ExplorerState extends State<_Explorer> {
     final compact = isCompact(context);
     final query = _search.text.trim();
 
-    final toolbar = _Toolbar(ctx: widget.ctx, view: view, search: _search, onReload: _reload);
+    final tree = _ViewTree(ctx: widget.ctx, view: view, search: _search, query: route.query);
 
     Widget body;
     if (view == null) {
@@ -133,7 +136,7 @@ class _ExplorerState extends State<_Explorer> {
           icon: AppIcons.data,
           title: 'No views on this device',
           body: const Text('Acknowledge a schema to read and write values through its views.'),
-          actions: [SecondaryButton(label: 'Go to schemas', onPressed: () => app.go(const OverviewRoute()))],
+          actions: [SecondaryButton(label: 'Go to schemas', onPressed: () => app.go(const SchemasRoute()))],
         ),
       );
     } else {
@@ -177,11 +180,26 @@ class _ExplorerState extends State<_Explorer> {
       );
     }
 
-    return Column(
+    final c = context.colors;
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        toolbar,
-        Expanded(child: body),
+        Container(
+          width: compact ? 220 : 260,
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: c.outlineVariant)),
+          ),
+          child: tree,
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (view != null) _ViewHeader(ctx: widget.ctx, view: view, onReload: _reload),
+              Expanded(child: body),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -233,94 +251,195 @@ bool matchesQuery(ViewEntry e, String q) {
   return e.key.toLowerCase().contains(l) || e.rule.storage.toLowerCase().contains(l);
 }
 
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({required this.ctx, required this.view, required this.search, required this.onReload});
+/// Every view on the device, by schema, with a key search across all of
+/// them: each view shows how many of its keys match.
+class _ViewTree extends StatelessWidget {
+  const _ViewTree({required this.ctx, required this.view, required this.search, required this.query});
 
   final ExplorerContext ctx;
   final ViewRef? view;
   final TextEditingController search;
-  final VoidCallback onReload;
+  final String? query;
+
+  static int _matches(ViewDef? def, String q) => def?.rules.where((r) => r.request.contains(q) || r.storage.contains(q)).length ?? 0;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final app = context.app;
-    final query = search.text.trim();
-    final def = view == null ? null : ctx.schema(view!.schemaId)?.view(view!.view);
-
-    final selector = OutlinedSelect<ViewRef>(
-      label: 'View',
-      items: [
-        for (final ref in ctx.views)
-          (
-            ref,
-            Row(
-              mainAxisSize: MainAxisSize.min,
+    final q = search.text.trim();
+    final schemas = [...ctx.schemas.where((s) => !s.builtIn), ...ctx.schemas.where((s) => s.builtIn)];
+    final hits = q.isEmpty ? 0 : ctx.views.where((ref) => _matches(ctx.schema(ref.schemaId)?.view(ref.view), q) > 0).length;
+    return Semantics(
+      container: true,
+      label: 'Views',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+            child: TextField(
+              controller: search,
+              style: context.text.bodyMedium?.mono,
+              decoration: InputDecoration(
+                labelText: 'Search keys in all views',
+                helperText: q.isEmpty
+                    ? 'Keys and storage paths'
+                    : (hits == 0 ? 'No view has a match' : 'Matches in ${plural(hits, 'view')}'),
+                isDense: true,
+                prefixIcon: const Icon(AppIcons.search, size: 20),
+                suffixIcon: q.isEmpty
+                    ? null
+                    : IconButton(tooltip: 'Clear search', onPressed: search.clear, icon: const Icon(AppIcons.close)),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 16),
               children: [
-                Text(context.aliased(ref.path), style: context.text.bodyLarge?.mono.copyWith(fontSize: 15)),
-                const SizedBox(width: 16),
-                Text(
-                  ctx.schema(ref.schemaId)?.view(ref.view)?.access.label ?? '',
-                  style: context.text.bodySmall?.copyWith(color: c.onSurfaceVariant),
-                ),
+                for (final s in schemas) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: AccountPath(
+                            s.id.path,
+                            style: context.text.labelLarge?.mono.copyWith(color: c.onSurfaceVariant, fontWeight: FontWeight.w600),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (s.builtIn) ...[const SizedBox(width: 6), Icon(AppIcons.lock, size: 14, color: c.onSurfaceVariant)],
+                      ],
+                    ),
+                  ),
+                  for (final v in s.views)
+                    _ViewRow(
+                      def: v,
+                      selected: view == s.id.view(v.name),
+                      matches: q.isEmpty ? null : _matches(v, q),
+                      onTap: () => app.replace(DataRoute(view: s.id.view(v.name), query: query)),
+                    ),
+                ],
               ],
             ),
           ),
-      ],
-      onSelected: (ref) => app.replace(DataRoute(view: ref)),
-      child: Row(
-        children: [
-          Expanded(child: Text(view == null ? 'No views' : context.aliased(view!.path), overflow: TextOverflow.ellipsis)),
-          if (def != null)
-            StatusBadge.neutral(def.access.label, icon: def.access == RuleAccess.readWrite ? AppIcons.readWrite : AppIcons.eye),
         ],
       ),
     );
+  }
+}
 
-    String help = 'Matches keys and storage paths in all views';
-    if (query.isNotEmpty) {
-      final hereCount = def?.rules.where((r) => r.request.contains(query) || r.storage.contains(query)).length ?? 0;
-      final elsewhere = [
-        for (final ref in ctx.views)
-          if (ref != view &&
-              (ctx.schema(ref.schemaId)?.view(ref.view)?.rules.any((r) => r.request.contains(query) || r.storage.contains(query)) ?? false))
-            ref.view,
-      ];
-      help = [
-        hereCount == 0 ? 'No match here' : '$hereCount ${hereCount == 1 ? 'match' : 'matches'} here',
-        if (elsewhere.isNotEmpty) 'also in ${elsewhere.join(', ')}',
-      ].join(' · ');
-    }
+class _ViewRow extends StatelessWidget {
+  const _ViewRow({required this.def, required this.selected, required this.matches, required this.onTap});
+  final ViewDef def;
+  final bool selected;
 
-    final searchField = TextField(
-      controller: search,
-      style: context.text.bodyLarge?.mono.copyWith(fontSize: 15),
-      decoration: InputDecoration(
-        labelText: 'Search keys across all views',
-        helperText: help,
-        prefixIcon: const Icon(AppIcons.search),
-        suffixIcon: query.isEmpty ? null : IconButton(tooltip: 'Clear search', onPressed: search.clear, icon: const Icon(AppIcons.close)),
-        contentPadding: const EdgeInsets.symmetric(vertical: 18),
+  /// Keys matching the search; null without one.
+  final int? matches;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dim = matches == 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: Material(
+        color: selected ? c.surfaceContainerHighest : Colors.transparent,
+        borderRadius: BorderRadius.circular(ConfdbRadii.field),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(ConfdbRadii.field),
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: 'View ${def.name}',
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      def.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium?.mono.copyWith(
+                        fontWeight: selected ? FontWeight.w600 : null,
+                        color: dim ? c.onSurfaceVariant : null,
+                      ),
+                    ),
+                  ),
+                  if (matches != null && matches! > 0)
+                    CountPill(matches!, semanticLabel: plural(matches!, 'match', 'matches'))
+                  else
+                    Text(def.access.short, style: context.text.labelSmall?.mono.copyWith(color: c.onSurfaceVariant)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
-    final reload = Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: IconButton(tooltip: 'Reload schemas and values from snapd', onPressed: onReload, icon: const Icon(AppIcons.retry)),
-    );
+  }
+}
 
+/// The selected view: its path, access, summary and custodian.
+class _ViewHeader extends StatelessWidget {
+  const _ViewHeader({required this.ctx, required this.view, required this.onReload});
+  final ExplorerContext ctx;
+  final ViewRef view;
+  final VoidCallback onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final def = ctx.schema(view.schemaId)?.view(view.view);
+    final custodian = custodianOf(view, ctx.snaps);
+    final muted = context.text.bodySmall?.copyWith(color: c.onSurfaceVariant);
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+      padding: const EdgeInsets.fromLTRB(24, 16, 16, 12),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.outlineVariant)),
       ),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 16,
-        crossAxisAlignment: WrapCrossAlignment.start,
+      child: Row(
         children: [
-          SizedBox(width: 400, child: selector),
-          SizedBox(width: 420, child: searchField),
-          reload,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(context.aliased(view.path), style: context.text.titleMedium?.mono.copyWith(fontWeight: FontWeight.w600)),
+                    ),
+                    if (def != null)
+                      StatusBadge.neutral(def.access.label, icon: def.access == RuleAccess.readWrite ? AppIcons.readWrite : AppIcons.eye),
+                    if (custodian != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(AppIcons.shield, size: 14, color: c.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Text('custodian ', style: muted),
+                          Text(custodian.snap, style: muted?.mono),
+                          if (!custodian.state.isConnected) Text(' · not connected', style: muted?.copyWith(color: context.status.warning)),
+                        ],
+                      ),
+                  ],
+                ),
+                if (def?.summary case final summary? when summary.isNotEmpty) ...[const SizedBox(height: 2), Text(summary, style: muted)],
+              ],
+            ),
+          ),
+          IconButton(tooltip: 'Reload schemas and values from snapd', onPressed: onReload, icon: const Icon(AppIcons.retry)),
         ],
       ),
     );

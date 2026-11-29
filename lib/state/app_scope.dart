@@ -5,6 +5,7 @@ import 'app_controller.dart';
 import 'remote_controller.dart';
 import 'staging_controller.dart';
 import 'store_controller.dart';
+import 'workspace_controller.dart';
 
 /// Hands the repository and app-wide controllers down the tree.
 class AppScope extends InheritedWidget {
@@ -15,6 +16,7 @@ class AppScope extends InheritedWidget {
     required this.staging,
     required this.store,
     required this.remote,
+    required this.workspace,
     required super.child,
   });
 
@@ -27,6 +29,9 @@ class AppScope extends InheritedWidget {
 
   /// Devices managed through the Store's message service.
   final RemoteController remote;
+
+  /// Schemas, drafts, snaps and changes shared by the shell and Home.
+  final WorkspaceController workspace;
 
   /// The scope's objects live for the whole app and widgets listen to the
   /// controllers directly, so no dependency is registered (this also makes it
@@ -43,7 +48,8 @@ class AppScope extends InheritedWidget {
       app != oldWidget.app ||
       staging != oldWidget.staging ||
       store != oldWidget.store ||
-      remote != oldWidget.remote;
+      remote != oldWidget.remote ||
+      workspace != oldWidget.workspace;
 }
 
 extension AppScopeContext on BuildContext {
@@ -53,4 +59,5 @@ extension AppScopeContext on BuildContext {
   StagingController get staging => AppScope.of(this).staging;
   StoreController get store => AppScope.of(this).store;
   RemoteController get remote => AppScope.of(this).remote;
+  WorkspaceController get workspace => AppScope.of(this).workspace;
 }

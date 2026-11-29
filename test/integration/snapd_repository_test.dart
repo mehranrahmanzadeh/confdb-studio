@@ -228,6 +228,11 @@ void main() {
         expect(change.steps.any((s) => s.state == ChangeStepState.failed), isTrue);
         expect((await entry('name')).value, 'baseline');
         expect((await entry('count')).value, 1);
+
+        // snapd's history lists the rejection as a rejected change, not a failed request.
+        final listed = (await repo.listChanges()).firstWhere((c) => c.id == change.id);
+        expect(listed.status, ChangeStatus.error);
+        expect(listed.rejectedBy, _snapName);
       });
 
       test('schema validation fails atomically, distinct from a successful change', () async {

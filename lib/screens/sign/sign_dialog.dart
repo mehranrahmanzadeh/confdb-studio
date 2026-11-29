@@ -118,7 +118,7 @@ class _SignDialogState extends State<_SignDialog> {
       // Try the newly-applied revision in the playground, or back to the
       // overview if there's no view left to open it with.
       final view = widget.view ?? widget.draft.views.firstOrNull?.name;
-      app.go(view == null ? const OverviewRoute() : PlaygroundRoute(widget.draft.id, view: view));
+      app.go(view == null ? const SchemasRoute() : PlaygroundRoute(widget.draft.id, view: view));
       showToast(
         widget.messenger,
         CodeText(

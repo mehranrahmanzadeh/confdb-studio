@@ -12,6 +12,7 @@ import 'package:confdb_studio/state/app_scope.dart';
 import 'package:confdb_studio/state/staging_controller.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../fixtures/robot.dart';
@@ -47,7 +48,7 @@ Future<void> networkDraftWithAliases(FakeConfdbRepository repo) => repo.saveDraf
 StagingController staging(WidgetTester t) => t.element(find.byType(AppShell)).staging;
 
 /// Sends sample remote requests and waits for the sample devices to answer.
-Future<void> sendRemoteRequests(WidgetTester t) async {
+Future<void> sendRemoteRequests(WidgetTester t, {bool open = true}) async {
   final remote = t.element(find.byType(AppShell)).remote;
   final gateways = [for (final d in sampleRemoteDevices().take(2)) d.id];
   final all = [for (final d in sampleRemoteDevices()) d.id];
@@ -61,7 +62,7 @@ Future<void> sendRemoteRequests(WidgetTester t) async {
   await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 4200)));
   unawaited(remote.pollNow());
   await t.pump();
-  await t.tap(find.textContaining('ssid, psk, band').first);
+  if (open) await t.tap(find.textContaining('ssid, psk, band').first);
 }
 
 /// Opens named sessions, one with requests, and shows the session menu.
@@ -90,25 +91,43 @@ Future<void> stageBand(WidgetTester t) async {
 }
 
 final shots = <Shot>[
-  const Shot('overview', OverviewRoute()),
-  const Shot('overview-compact', OverviewRoute(), size: compact),
-  const Shot('overview-wide', OverviewRoute(), size: wide),
+  const Shot('home', HomeRoute()),
+  const Shot('home-signed-out', HomeRoute(), scenario: FakeScenario(latency: Duration.zero, storeSignedOut: true)),
+  Shot('home-remote', const HomeRoute(), act: (t) => sendRemoteRequests(t, open: false)),
+  const Shot('home-compact', HomeRoute(), size: compact),
+  const Shot('schemas', SchemasRoute()),
+  const Shot('schemas-compact', SchemasRoute(), size: compact),
+  const Shot('schemas-wide', SchemasRoute(), size: wide),
+  const Shot('schemas-problems', SchemasRoute(filter: SchemaFilter.problems)),
+  const Shot('activity', ActivityRoute(change: 1842)),
+  const Shot('keys', KeysRoute()),
+  Shot(
+    'palette',
+    const HomeRoute(),
+    act: (t) async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pump();
+      await t.enterText(find.byType(TextField).last, 'band');
+    },
+  ),
   const Shot('playground-wide', PlaygroundRoute(networkId, view: 'wifi-admin'), size: wide),
   Shot(
     'account-logged-out',
-    const OverviewRoute(),
+    const SchemasRoute(),
     scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
     act: (t) async => t.tap(find.descendant(of: find.byType(AccountButton), matching: find.text('Sign in'))),
   ),
   const Shot(
     'account-logged-out-compact',
-    OverviewRoute(),
+    SchemasRoute(),
     size: compact,
     scenario: FakeScenario(latency: Duration.zero, storeSignedOut: true),
   ),
   Shot(
     'account-logged-in',
-    const OverviewRoute(),
+    const SchemasRoute(),
     act: (t) async => t.tap(find.descendant(of: find.byType(AccountButton), matching: find.text('acme'))),
   ),
   Shot(
@@ -179,25 +198,30 @@ final shots = <Shot>[
       await t.tap(find.text('Apply 2 changes'));
     },
   ),
-  const Shot('access', AccessRoute()),
+  const Shot('snaps', SnapsRoute()),
+  const Shot('snaps-by-view', SnapsRoute(pivot: SnapsPivot.byView)),
+  const Shot('snaps-map', SnapsRoute(pivot: SnapsPivot.map)),
+  Shot('snaps-diagnose', const SnapsRoute(snap: 'browser-proxy'), act: (t) async => t.tap(find.text('Diagnose'))),
   Shot(
-    'access-pass',
-    const AccessRoute(),
+    'snaps-diagnose-pass',
+    const SnapsRoute(snap: 'browser-proxy'),
     act: (t) async {
+      await t.tap(find.text('Diagnose'));
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
       await t.tap(find.text('Connect proxy-state'));
     },
   ),
   Shot(
-    'access-disconnect',
-    const AccessRoute(snap: 'wifi-indicator'),
-    act: (t) async {
-      await t.tap(find.widgetWithText(OutlinedButton, 'Disconnect'));
-    },
+    'snaps-disconnect',
+    const SnapsRoute(snap: 'wifi-indicator'),
+    act: (t) async => t.tap(find.bySemanticsLabel('Disconnect wifi-indicator:wifi-state')),
   ),
-  const Shot('access-compact', AccessRoute(), size: compact),
-  const Shot('schemas-empty', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, noSchemas: true)),
-  const Shot('schemas-loading', OverviewRoute(), scenario: FakeScenario(latency: Duration(seconds: 3))),
-  const Shot('schemas-error', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, snapdUnreachableOnce: true)),
+  const Shot('snaps-compact', SnapsRoute(), size: compact),
+  const Shot('schemas-empty', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, noSchemas: true)),
+  const Shot('schemas-loading', SchemasRoute(), scenario: FakeScenario(latency: Duration(seconds: 3))),
+  const Shot('schemas-error', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, snapdUnreachableOnce: true)),
   const Shot('editor', SchemaEditorRoute(networkId)),
   const Shot('editor-compact', SchemaEditorRoute(networkId), size: compact),
   Shot(
@@ -307,10 +331,10 @@ final shots = <Shot>[
       await t.tap(find.text('Edit'));
     },
   ),
-  const Shot('overview-no-custodian', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, noCustodian: true)),
+  const Shot('overview-no-custodian', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, noCustodian: true)),
   Shot(
     'custodian-guide',
-    const OverviewRoute(),
+    const SchemasRoute(),
     scenario: const FakeScenario(latency: Duration.zero, noCustodian: true),
     size: const Size(1440, 1300),
     act: (t) async => t.tap(find.byTooltip('How to connect a custodian snap')),
@@ -322,7 +346,7 @@ final shots = <Shot>[
   ),
   Shot(
     'discard-draft',
-    const OverviewRoute(),
+    const SchemasRoute(),
     act: (t) async {
       await t.tap(find.byTooltip('Actions for acme/network'));
       // Frame by frame, so the menu finishes opening before the tap.
@@ -449,10 +473,10 @@ final shots = <Shot>[
     setup: robotWithValues,
     act: (t) async => t.enterText(find.widgetWithText(TextField, '{sensor}'), 'front'),
   ),
-  const Shot('onboarding', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, confdbDisabled: true)),
+  const Shot('onboarding', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, confdbDisabled: true)),
   Shot(
     'onboarding-choose',
-    const OverviewRoute(),
+    const SchemasRoute(),
     scenario: const FakeScenario(latency: Duration.zero, confdbDisabled: true),
     act: (t) async {
       await t.tap(find.text('Enable confdb'));
@@ -460,23 +484,23 @@ final shots = <Shot>[
   ),
   const Shot(
     'onboarding-compact',
-    OverviewRoute(),
+    SchemasRoute(),
     size: compact,
     scenario: FakeScenario(latency: Duration.zero, confdbDisabled: true),
   ),
-  Shot('schemas-store-menu', const OverviewRoute(), act: (t) async => t.tap(find.byTooltip('Actions for acme/fleet'))),
-  const Shot('schemas-store-signed-out', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, storeSignedOut: true)),
-  const Shot('schemas-store-offline', OverviewRoute(), scenario: FakeScenario(latency: Duration.zero, storeOffline: true)),
-  const Shot('schemas-store-compact', OverviewRoute(), size: compact),
+  Shot('schemas-store-menu', const SchemasRoute(), act: (t) async => t.tap(find.byTooltip('Actions for acme/fleet'))),
+  const Shot('schemas-store-signed-out', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, storeSignedOut: true)),
+  const Shot('schemas-store-offline', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, storeOffline: true)),
+  const Shot('schemas-store-compact', SchemasRoute(), size: compact),
   Shot(
     'store-login',
-    const OverviewRoute(),
+    const HomeRoute(),
     scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
     act: (t) async => t.tap(find.widgetWithText(OutlinedButton, 'Sign in')),
   ),
   Shot(
     'store-login-2fa',
-    const OverviewRoute(),
+    const HomeRoute(),
     scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
     act: (t) async {
       await t.tap(find.widgetWithText(OutlinedButton, 'Sign in'));
@@ -491,7 +515,7 @@ final shots = <Shot>[
   ),
   Shot(
     'account-store-signed-out',
-    const OverviewRoute(),
+    const SchemasRoute(),
     scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true),
     act: (t) async => t.tap(find.descendant(of: find.byType(AccountButton), matching: find.text('Sign in'))),
   ),
@@ -522,4 +546,13 @@ final shots = <Shot>[
   Shot('remote-activity', const RemoteRoute(), act: sendRemoteRequests),
   Shot('remote-sessions', const RemoteRoute(), act: openRemoteSessions),
   Shot('remote-compose', const RemoteRoute(), act: (t) async => t.tap(find.text('New message').first)),
+  Shot(
+    'remote-compare',
+    const RemoteRoute(),
+    act: (t) async {
+      await sendRemoteRequests(t);
+      await t.pump();
+      await t.tap(find.text('Compare').first);
+    },
+  ),
 ];

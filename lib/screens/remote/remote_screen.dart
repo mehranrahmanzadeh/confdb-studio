@@ -78,7 +78,10 @@ class _RemoteScreenState extends State<RemoteScreen> {
     super.initState();
     context.remote.load();
     loadKnownSchemas(context.repo, context.store).then((s) {
-      if (mounted) setState(() => _schemas = s);
+      if (!mounted) return;
+      setState(() => _schemas = s);
+      final remote = context.remote;
+      if (widget.route.compose && remote.settings.isComplete && remote.devices.isNotEmpty) _compose();
     });
   }
 
@@ -346,7 +349,14 @@ class _DevicePane extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(d.name, style: context.text.bodyMedium, overflow: TextOverflow.ellipsis),
-                            if (d.label.isNotEmpty) Text(d.id.serial, style: muted?.mono, overflow: TextOverflow.ellipsis),
+                            if (_deviceHint(remote, d.id.id) case final hint?)
+                              Text(
+                                hint,
+                                style: muted?.copyWith(color: c.error),
+                                overflow: TextOverflow.ellipsis,
+                              )
+                            else if (d.label.isNotEmpty)
+                              Text(d.id.serial, style: muted?.mono, overflow: TextOverflow.ellipsis),
                           ],
                         ),
                       ),
@@ -360,6 +370,19 @@ class _DevicePane extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Why the device's latest request failed, in a few words: "wifi-admin not
+/// delegated", or null when it didn't.
+String? _deviceHint(RemoteController remote, String device) {
+  final last = remote.allRequests.where((r) => r.devices.contains(device)).firstOrNull;
+  final view = last?.view.split('/').last;
+  return switch (last?.stateOf(device, remote.now)) {
+    DeviceRequestState.unauthorized => '$view not delegated',
+    DeviceRequestState.rejected => '$view request rejected',
+    DeviceRequestState.error => 'failed on device',
+    _ => null,
+  };
 }
 
 /// The device's latest answer, as a colored icon.
@@ -873,8 +896,15 @@ class _RequestCard extends StatelessWidget {
                   body: CodeText(r.sendError!),
                 ),
               ),
-            for (final d in r.devices)
-              if (scope.matchesId(d)) _DeviceAnswer(request: r, device: d, masker: masker, onModify: onModify),
+            _Answers(
+              request: r,
+              devices: [
+                for (final d in r.devices)
+                  if (scope.matchesId(d)) d,
+              ],
+              masker: masker,
+              onModify: onModify,
+            ),
             ListRow(
               child: Wrap(
                 spacing: 8,
@@ -1144,13 +1174,17 @@ class _DelegationHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final account = context.remote.settings.account;
+    final remote = context.remote;
+    final account = remote.settings.account;
     final body = jsonEncode({
       'action': 'delegate',
       'operator-id': account,
       'authentications': ['operator-key'],
       'views': [request.view],
     });
+    final commands =
+        "sudo snap set system experimental.remote-device-management=true remote-device-management.enabled=true\n"
+        "echo '$body' | sudo snap debug api -X POST -H 'Content-Type: application/json' /v2/confdb";
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: InlineMessage(
@@ -1165,11 +1199,158 @@ class _DelegationHint extends StatelessWidget {
               'with operator-key authentication, then retry.',
             ),
             const SizedBox(height: 8),
-            CliDisclosure(
-              "sudo snap set system experimental.remote-device-management=true remote-device-management.enabled=true\n"
-              "echo '$body' | sudo snap debug api -X POST -H 'Content-Type: application/json' /v2/confdb",
-              label: 'Commands to run on the device',
+            CliDisclosure(commands, label: 'Commands to run on the device'),
+          ],
+        ),
+        actions: [
+          OnContainerButton(
+            label: 'Copy delegate command',
+            icon: AppIcons.copy,
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: commands));
+              if (context.mounted) showConfirmation(context, const Text('Commands copied'));
+            },
+          ),
+          OnContainerButton(
+            label: 'Retry',
+            icon: AppIcons.retry,
+            outlined: false,
+            onPressed: remote.settings.isComplete ? () => _retry(context) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _retry(BuildContext context) async {
+    try {
+      await context.remote.retryFailed(request);
+    } on ConfdbException catch (e) {
+      if (context.mounted) showConfirmation(context, Text('Couldn’t retry: ${e.message}'), kind: MessageKind.error);
+    }
+  }
+}
+
+/// A request's answers: one block per device, or, for a `get` answered by
+/// more than one device, a devices × keys table with differing values marked.
+class _Answers extends StatefulWidget {
+  const _Answers({required this.request, required this.devices, required this.masker, required this.onModify});
+  final RemoteRequest request;
+  final List<String> devices;
+  final ValueMasker masker;
+  final ValueChanged<ComposeDraft> onModify;
+
+  @override
+  State<_Answers> createState() => _AnswersState();
+}
+
+class _AnswersState extends State<_Answers> {
+  bool _compare = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.request;
+    final answered = widget.devices.where((d) => r.responses[d]?.values?.isNotEmpty ?? false).length;
+    final canCompare = r.action == RemoteAction.get && answered > 1;
+    final perDevice = [
+      for (final d in widget.devices) _DeviceAnswer(request: r, device: d, masker: widget.masker, onModify: widget.onModify),
+    ];
+    if (!canCompare) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: perDevice);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Per device')),
+                ButtonSegment(value: true, label: Text('Compare')),
+              ],
+              selected: {_compare},
+              onSelectionChanged: (v) => setState(() => _compare = v.first),
             ),
+          ),
+        ),
+        if (_compare) _CompareTable(request: r, devices: widget.devices, masker: widget.masker) else ...perDevice,
+      ],
+    );
+  }
+}
+
+class _CompareTable extends StatelessWidget {
+  const _CompareTable({required this.request, required this.devices, required this.masker});
+  final RemoteRequest request;
+  final List<String> devices;
+  final ValueMasker masker;
+
+  @override
+  Widget build(BuildContext context) {
+    final remote = context.remote;
+    final c = context.colors;
+    final s = context.status;
+    final r = request;
+    final rows = {
+      for (final d in devices) d: {for (final (path, v) in flattenValues(r.responses[d]?.values ?? const {})) path: v},
+    };
+    final paths = <String>{for (final m in rows.values) ...m.keys}.toList();
+    // A value differs when the devices that answered don't all agree on it.
+    final differs = {
+      for (final p in paths)
+        if (!masker.isSecret(p) && {for (final m in rows.values.where((m) => m.isNotEmpty)) jsonEncode(m[p])}.length > 1) p,
+    };
+    final head = context.text.labelMedium?.copyWith(color: c.onSurfaceVariant, fontWeight: FontWeight.w600);
+    final mono = context.text.bodySmall?.mono;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          headingRowHeight: 36,
+          dataRowMinHeight: 36,
+          dataRowMaxHeight: 52,
+          columnSpacing: 24,
+          columns: [
+            DataColumn(label: Text('Device', style: head)),
+            for (final p in paths) DataColumn(label: Text(p, style: head?.mono)),
+          ],
+          rows: [
+            for (final d in devices)
+              DataRow(
+                cells: [
+                  DataCell(Text(remote.device(d)?.name ?? d.split('.').first)),
+                  if (rows[d]!.isEmpty)
+                    for (final (i, _) in paths.indexed)
+                      DataCell(
+                        i == 0
+                            ? Builder(
+                                builder: (context) {
+                                  final (kind, label) = _deviceState(r.stateOf(d, remote.now));
+                                  return StatusBadge(kind: kind, label: label);
+                                },
+                              )
+                            : const SizedBox.shrink(),
+                      )
+                  else
+                    for (final p in paths)
+                      DataCell(
+                        masker.isSecret(p)
+                            ? Icon(AppIcons.lock, size: 14, color: c.onSurfaceVariant)
+                            : Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: differs.contains(p)
+                                    ? BoxDecoration(color: s.warningContainer, borderRadius: BorderRadius.circular(4))
+                                    : null,
+                                child: Text(
+                                  rows[d]!.containsKey(p) ? masker.show(p, rows[d]![p]) : '—',
+                                  style: mono?.copyWith(color: differs.contains(p) ? s.onWarningContainer : null),
+                                ),
+                              ),
+                      ),
+                ],
+              ),
           ],
         ),
       ),
