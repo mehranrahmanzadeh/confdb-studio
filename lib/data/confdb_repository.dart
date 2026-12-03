@@ -32,6 +32,11 @@ abstract interface class ConfdbRepository {
   /// Acknowledged schemas, including built-in ones.
   Future<List<ConfdbSchema>> listSchemas();
 
+  /// The signed confdb-schema assertion of [id], verbatim (headers, body
+  /// and signature): the revision acknowledged on this device, or with
+  /// [fromStore] the Snap Store's latest. Null when there's none.
+  Future<String?> signedAssertion(SchemaId id, {bool fromStore = false});
+
   /// Local drafts, each based on an acknowledged revision or new.
   Future<List<ConfdbSchema>> listDrafts();
   Future<void> saveDraft(ConfdbSchema draft);

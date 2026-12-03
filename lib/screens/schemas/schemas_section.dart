@@ -14,6 +14,7 @@ import '../../widgets/common.dart';
 import '../../widgets/domain_badges.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/status_badge.dart';
+import 'assertion_dialog.dart';
 import '../snaps/custodian_guide.dart';
 import '../../state/account_names.dart';
 import '../../widgets/account_name.dart';
@@ -446,7 +447,20 @@ class _SchemaTableState extends State<_SchemaTable> {
         const {StoreSync.notInStore, StoreSync.deviceNewer, StoreSync.differs}.contains(sync);
     final canInstall = store.signedIn && !busy && const {StoreSync.storeOnly, StoreSync.storeNewer, StoreSync.differs}.contains(sync);
     final canOpenDraft = canInstall && draft == null && inStore != null;
+    // The Store's assertion is worth a separate look only when it isn't the
+    // one this device has.
+    final storeAssertion = store.signedIn && inStore != null && (device?.revision == null || sync != StoreSync.inSync);
     final actions = <PopupMenuEntry<void>>[
+      if (device?.revision != null)
+        _menuItem(icon: AppIcons.verified, label: 'View signed assertion', onTap: () => showSignedAssertion(context, s.id)),
+      if (storeAssertion)
+        _menuItem(
+          icon: AppIcons.store,
+          label: 'View Store’s signed assertion',
+          onTap: () => showSignedAssertion(context, s.id, fromStore: true),
+        ),
+      if ((device?.revision != null || storeAssertion) && (canInstall || canOpenDraft || canPush || draft != null))
+        const PopupMenuDivider(),
       if (canInstall)
         _menuItem(
           icon: AppIcons.pull,

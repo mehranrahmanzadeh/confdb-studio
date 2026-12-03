@@ -52,6 +52,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Discard draft'));
     await tester.pumpAndSettle();
     expect((await tester.runAsync(r.listDrafts))!.where((d) => d.id == networkId), isEmpty);
-    expect(find.byTooltip('Actions for acme/network'), findsNothing);
+    await tester.tap(find.byTooltip('Actions for acme/network'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard draft'), findsNothing);
+    expect(find.text('View signed assertion'), findsOneWidget, reason: 'rev 4 stays');
   });
 }

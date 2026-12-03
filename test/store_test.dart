@@ -10,6 +10,7 @@ import 'package:confdb_studio/data/store/store_auth_client.dart';
 import 'package:confdb_studio/domain/store_sync.dart';
 import 'package:confdb_studio/state/app_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Awaits a fake-repository call inside a widget test, whose delays only
@@ -319,6 +320,36 @@ void main() {
       await action(tester, 'fleet', 'Open Store revision as draft');
       expect((await settle(tester, repo.listDrafts())).any((d) => d.id == fleetId && d.view('enrol') != null), isTrue);
       expect(find.text('Storage'), findsWidgets, reason: 'the editor opened');
+    });
+
+    testWidgets('the menu shows the signed assertion, and the Store’s when it differs, and copies it', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await boot(tester);
+
+      await tester.tap(find.byTooltip('Actions for acme/network'));
+      await tester.pumpAndSettle();
+      expect(find.text('View Store’s signed assertion'), findsNothing, reason: 'in sync: the same assertion');
+      await tester.tap(find.text('View signed assertion'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('revision: 4'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+      await tester.pumpAndSettle();
+      expect(copied, startsWith('type: confdb-schema\nauthority-id: $acmeAccountId\nrevision: 4\n'));
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Only in the Store: just the Store's.
+      await tester.tap(find.byTooltip('Actions for acme/fleet'));
+      await tester.pumpAndSettle();
+      expect(find.text('View signed assertion'), findsNothing);
+      await tester.tap(find.text('View Store’s signed assertion'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('name: fleet'), findsOneWidget);
     });
 
     testWidgets('signed out: Home explains, then signs in with a one-time code', (tester) async {

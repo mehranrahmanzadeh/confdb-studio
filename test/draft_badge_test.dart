@@ -28,8 +28,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Draft changes'), findsNothing);
     expect(find.text('Drafts 0'), findsOneWidget);
-    // In sync with the Store and no draft: nothing to push, install or discard.
-    expect(find.byTooltip('Actions for acme/network'), findsNothing);
+    await tester.tap(find.byTooltip('Actions for acme/network'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard draft'), findsNothing);
   });
 
   testWidgets('signed out, the lifecycle still ends with a Store badge', (tester) async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/access.dart';
@@ -174,6 +175,27 @@ class FakeConfdbRepository implements ConfdbRepository {
   Future<List<ConfdbSchema>> listDrafts() async {
     await _wait(0.3);
     return List.unmodifiable(_drafts.values);
+  }
+
+  @override
+  Future<String?> signedAssertion(SchemaId id, {bool fromStore = false}) async {
+    await _wait(0.5);
+    if (fromStore && scenario.storeOffline) throw const ConfdbException('The Snap Store can’t be reached.');
+    final schema = (fromStore ? _storeSchemas : _schemas).where((s) => s.id == id && !s.builtIn).firstOrNull;
+    if (schema == null || schema.revision == null) return null;
+    return formatSignedAssertion(
+      schema,
+      timestamp: DateTime.utc(2026, 10, 1).add(Duration(days: schema.revision!)),
+      signKey: signingKeysSeed.first.sha3384,
+      signature: _sampleSignature(id, schema.revision!),
+    );
+  }
+
+  /// A made-up OpenPGP-looking signature block, stable per revision.
+  static String _sampleSignature(SchemaId id, int revision) {
+    final seed = base64.encode(utf8.encode('${id.path}#$revision sample signature, not verifiable')).replaceAll('=', '');
+    final text = 'AcLBUgQAAQoABgUC${seed * 12}'.substring(0, 64 * 8);
+    return [for (var i = 0; i < text.length; i += 64) text.substring(i, i + 64)].join('\n');
   }
 
   @override

@@ -835,6 +835,12 @@ class SnapdRepository implements ConfdbRepository {
   @override
   Future<List<ConfdbSchema>> listStoreSchemas() => store.listSchemas();
 
+  /// `snap known [--remote] confdb-schema account-id=… name=…`: the current
+  /// revision, as snapd stores it or the Store's assertion service serves it.
+  @override
+  Future<String?> signedAssertion(SchemaId id, {bool fromStore = false}) =>
+      _known('confdb-schema', {'account-id': id.account, 'name': id.name}, remote: fromStore);
+
   @override
   Future<void> installFromStore(SchemaId id) async {
     // The Store's API gives headers and body but no signature; snapd fetches

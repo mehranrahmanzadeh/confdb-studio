@@ -26,6 +26,8 @@ and snapd's latest confdb changes.
 Each schema's lifecycle in one column: its local draft, the revision
 acknowledged on this device, and the Snap Store's. Filter to drafts, schemas
 with problems, or ones out of sync with the Store.
+A row's menu shows the signed assertion as snapd stores it (`snap known
+confdb-schema …`), or the Store's when it isn't the device's, with Copy.
 
 ![Confdb schemas list](docs/screenshots/schemas.png)
 

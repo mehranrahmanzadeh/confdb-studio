@@ -31,6 +31,20 @@ void main() {
       }
     });
 
+    test('a formatted signed assertion reads back with its body-length', () {
+      final text = formatSignedAssertion(
+        networkRev4.copyWith(summary: 'Wi-Fi: café'),
+        timestamp: DateTime.utc(2026, 10, 5),
+        signKey: 'KEY',
+        signature: 'SIG',
+      );
+      final parsed = parseSchemaFile(text);
+      expect(parsed.summary, 'Wi-Fi: café');
+      expect(encodeViews(parsed.views), encodeViews(networkRev4.views));
+      expect(encodeStorage(parsed.storage), encodeStorage(networkRev4.storage));
+      expect(text, endsWith('\n\nSIG'));
+    });
+
     test('reads assertion body-length as UTF-8 bytes, not characters', () {
       final body = '{"storage":{"schema":{"label":{"type":"string","choices":["caf\u00e9"]}}}}';
       final text =

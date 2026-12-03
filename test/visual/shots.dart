@@ -488,6 +488,15 @@ final shots = <Shot>[
     size: compact,
     scenario: FakeScenario(latency: Duration.zero, confdbDisabled: true),
   ),
+  Shot(
+    'schemas-assertion',
+    const SchemasRoute(),
+    act: (t) async {
+      await t.tap(find.byTooltip('Actions for acme/network'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('View signed assertion'));
+    },
+  ),
   Shot('schemas-store-menu', const SchemasRoute(), act: (t) async => t.tap(find.byTooltip('Actions for acme/fleet'))),
   const Shot('schemas-store-signed-out', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, storeSignedOut: true)),
   const Shot('schemas-store-offline', SchemasRoute(), scenario: FakeScenario(latency: Duration.zero, storeOffline: true)),

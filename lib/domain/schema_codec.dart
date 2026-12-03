@@ -516,36 +516,36 @@ String formatAssertionPreview(ConfdbSchema draft) {
   return buf.toString();
 }
 
-String _yamlMap(Map<String, Object?> map, int indent) {
+String _yamlMap(Map<String, Object?> map, int indent, {bool quote = true}) {
   final pad = '  ' * indent;
   final buf = StringBuffer();
   for (final e in map.entries) {
     if (e.value is Map && (e.value as Map).isNotEmpty) {
       buf.writeln('$pad${e.key}:');
-      buf.write(_yamlMap((e.value as Map).cast<String, Object?>(), indent + 1));
+      buf.write(_yamlMap((e.value as Map).cast<String, Object?>(), indent + 1, quote: quote));
     } else if (e.value is List && (e.value as List).isNotEmpty) {
       buf.writeln('$pad${e.key}:');
-      buf.write(_yamlList((e.value as List).cast<Object?>(), indent + 1));
+      buf.write(_yamlList((e.value as List).cast<Object?>(), indent + 1, quote: quote));
     } else if (e.value is Map || e.value is List) {
       buf.writeln('$pad${e.key}: ${e.value is Map ? '{}' : '[]'}');
     } else {
-      buf.writeln('$pad${e.key}: ${_yamlScalar(e.value)}');
+      buf.writeln('$pad${e.key}: ${quote ? _yamlScalar(e.value) : e.value}');
     }
   }
   return buf.toString();
 }
 
-String _yamlList(List<Object?> list, int indent) {
+String _yamlList(List<Object?> list, int indent, {bool quote = true}) {
   final pad = '  ' * indent;
   final buf = StringBuffer();
   for (final item in list) {
     buf.writeln('$pad-');
     if (item is Map && item.isNotEmpty) {
-      buf.write(_yamlMap(item.cast<String, Object?>(), indent + 1));
+      buf.write(_yamlMap(item.cast<String, Object?>(), indent + 1, quote: quote));
     } else if (item is List && item.isNotEmpty) {
-      buf.write(_yamlList(item.cast<Object?>(), indent + 1));
+      buf.write(_yamlList(item.cast<Object?>(), indent + 1, quote: quote));
     } else if (item is! Map && item is! List) {
-      buf.writeln('$pad  ${_yamlScalar(item)}');
+      buf.writeln('$pad  ${quote ? _yamlScalar(item) : item}');
     }
   }
   return buf.toString();
@@ -559,6 +559,39 @@ String _yamlScalar(Object? v) {
     return '"${v.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
   }
   return v;
+}
+
+// ------------------------------------------------------ signed assertion
+
+/// [schema] as a signed confdb-schema assertion, in `snap known`'s layout:
+/// headers (with `revision`, `timestamp`, `body-length` and
+/// `sign-key-sha3-384`), a blank line, the compact JSON body, a blank line
+/// and [signature]. For the sample backend; the real one returns snapd's
+/// text unchanged.
+String formatSignedAssertion(ConfdbSchema schema, {required DateTime timestamp, required String signKey, required String signature}) {
+  final body = jsonEncode(encodeStorage(schema.storage, aliases: schema.aliases));
+  final buf = StringBuffer()
+    ..writeln('type: confdb-schema')
+    ..writeln('authority-id: ${schema.id.account}')
+    ..writeln('revision: ${schema.revision ?? 0}')
+    ..writeln('account-id: ${schema.id.account}')
+    ..writeln('name: ${schema.id.name}');
+  // Assertion header values run to the end of the line; snap doesn't quote them.
+  if (schema.summary.isNotEmpty) buf.writeln('summary: ${schema.summary}');
+  final views = encodeViews(schema.views);
+  if (views.isNotEmpty) {
+    buf.writeln('views:');
+    buf.write(_yamlMap(views, 1, quote: false));
+  }
+  buf
+    ..writeln('timestamp: ${timestamp.toUtc().toIso8601String()}')
+    ..writeln('body-length: ${utf8.encode(body).length}')
+    ..writeln('sign-key-sha3-384: $signKey')
+    ..writeln()
+    ..writeln(body)
+    ..writeln()
+    ..write(signature);
+  return buf.toString();
 }
 
 // ----------------------------------------------------------- import files
