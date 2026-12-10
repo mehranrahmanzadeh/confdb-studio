@@ -31,6 +31,13 @@ ConfdbRepository createRepository() {
 
 String _setting(String name, String fromDefine) => fromDefine.isNotEmpty ? fromDefine : (Platform.environment[name] ?? '');
 
+/// `CONFDB_REMOTE` (`--dart-define` or environment): `false`, `0`, `no` or
+/// `off` hides the Remote page; anything else, or unset, shows it.
+bool remoteEnabled() {
+  final v = _setting('CONFDB_REMOTE', const String.fromEnvironment('CONFDB_REMOTE')).trim().toLowerCase();
+  return !const {'false', '0', 'no', 'off'}.contains(v);
+}
+
 /// With a real backend, the Remote tab uses the Store's message service and
 /// keeps its state in `remote.json`. `CONFDB_STORE_URL` sets the Store URL
 /// until one is saved in the tab's settings. The sample backend gets sample
@@ -48,5 +55,6 @@ RemoteController? createRemote(ConfdbRepository repository) {
 
 void main() {
   final repository = createRepository();
-  runApp(ConfdbStudioApp(repository: repository, remote: createRemote(repository)));
+  final remote = remoteEnabled();
+  runApp(ConfdbStudioApp(repository: repository, remote: remote ? createRemote(repository) : null, remoteEnabled: remote));
 }

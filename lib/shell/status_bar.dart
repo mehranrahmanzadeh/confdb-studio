@@ -29,7 +29,7 @@ class StatusBar extends StatelessWidget {
             ? countProblems(findAttention(schemas: ws.schemas!, drafts: ws.drafts!, snaps: const [], now: DateTime.now()))
             : null;
         final staged = scope.staging.count;
-        final waiting = scope.remote.waitingCount;
+        final waiting = app.remoteEnabled ? scope.remote.waitingCount : 0;
         final small = context.text.labelSmall?.copyWith(color: c.onSurfaceVariant, letterSpacing: 0.2);
         final account = context.accounts?.alias(app.account) ?? app.account;
         return Semantics(

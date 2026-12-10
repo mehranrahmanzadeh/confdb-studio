@@ -774,7 +774,7 @@ class SnapdRepository implements ConfdbRepository {
   }
 
   @override
-  Future<void> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase}) async {
+  Future<int> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase}) async {
     onPhase?.call(SignPhase.signing);
     final current = (await listSchemas()).where((s) => s.id == draft.id).firstOrNull;
     // Past both the device's and the Store's revision, so the result can be
@@ -808,6 +808,8 @@ class SnapdRepository implements ConfdbRepository {
     await _ackAll([...await _prerequisites(assertion, key), assertion]);
     await _drafts.discard(draft.id);
     _notify();
+    // What `snap sign` actually wrote, in case it differs from the input.
+    return int.tryParse(assertionHeaders(assertion)['revision'] ?? '') ?? revision;
   }
 
   // ------------------------------------------------------------ Snap Store

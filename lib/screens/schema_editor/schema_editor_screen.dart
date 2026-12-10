@@ -128,6 +128,10 @@ class _EditorState extends State<_Editor> {
   final _storageSearchController = TextEditingController();
   final _storageSearchFocus = FocusNode();
   late ConfdbSchema _draft = widget.initial;
+
+  /// The revision acknowledged on this device; replaced by what's signed
+  /// here, so signing again in the same session builds on it.
+  late ConfdbSchema? _base = widget.base;
   late bool _hasDraftFile = widget.hasDraftFile;
   late String? _view = widget.route.view ?? widget.initial.views.firstOrNull?.name;
   late String? _focusPath = _editRoute?.focusStoragePath;
@@ -216,7 +220,7 @@ class _EditorState extends State<_Editor> {
   /// Saves [draft], or, once edits bring it back to the acknowledged
   /// revision, removes the saved draft: it's no longer a draft.
   Future<void> _store(ConfdbSchema draft) async {
-    if (isPendingDraft(draft, widget.base)) {
+    if (isPendingDraft(draft, _base)) {
       await _repo.saveDraft(draft);
       _hasDraftFile = true;
     } else if (_hasDraftFile) {
@@ -250,7 +254,19 @@ class _EditorState extends State<_Editor> {
   /// stale "New" badges don't linger when coming back to this step.
   void _onSigned(int revision) {
     _save?.cancel();
-    setState(() => _draft = _draft.copyWith(baseRevision: revision, addedInDraft: const {}));
+    setState(() {
+      _base = ConfdbSchema(
+        id: _draft.id,
+        revision: revision,
+        summary: _draft.summary,
+        views: _draft.views,
+        storage: _draft.storage,
+        aliases: _draft.aliases,
+        signedBy: _draft.id.account,
+      );
+      _draft = _draft.copyWith(baseRevision: revision, addedInDraft: const {});
+      _hasDraftFile = false;
+    });
   }
 
   void _selectView(String name, {String? rule}) {
@@ -359,7 +375,7 @@ class _EditorState extends State<_Editor> {
         for (final p in s.plugs)
           if (p.view == ref) p,
     ];
-    final acknowledged = widget.base?.view(v.name) != null;
+    final acknowledged = _base?.view(v.name) != null;
     final ok = await confirmDestructive(
       context,
       title: CodeText('Delete view `${v.name}`?'),
@@ -714,7 +730,7 @@ class _EditorState extends State<_Editor> {
         children: [
           _Header(
             draft: _draft,
-            base: widget.base,
+            base: _base,
             issues: issues,
             step: step,
             saveState: _saveState,
@@ -728,7 +744,7 @@ class _EditorState extends State<_Editor> {
               if (key == null) return;
               if (!await _flush()) return;
               if (context.mounted) {
-                openSignDialog(context, _draft, widget.base, key, keyRegistered: _signingKeyRegistered, view: _view, onSigned: _onSigned);
+                openSignDialog(context, _draft, _base, key, keyRegistered: _signingKeyRegistered, view: _view, onSigned: _onSigned);
               }
             },
           ),
@@ -746,7 +762,9 @@ class _EditorState extends State<_Editor> {
                 : play != null
                 ? PlaygroundPanel(
                     key: ValueKey('playground:${play.view}'),
-                    draft: _draft,
+                    // The acknowledged revision once there's nothing unsigned,
+                    // so it's named by the revision just signed.
+                    draft: _base != null && !isPendingDraft(_draft, _base) ? _base! : _draft,
                     snaps: widget.snaps,
                     route: play,
                     onView: (v) {
@@ -755,7 +773,7 @@ class _EditorState extends State<_Editor> {
                     },
                   )
                 : previewStep != null
-                ? PreviewPanel(key: ValueKey('preview:${previewStep.view}'), draft: _draft, base: widget.base)
+                ? PreviewPanel(key: ValueKey('preview:${previewStep.view}'), draft: _draft, base: _base)
                 : compact
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

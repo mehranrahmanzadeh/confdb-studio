@@ -84,7 +84,9 @@ class _SignDialogState extends State<_SignDialog> {
   late bool _push = widget.scope.store.signedIn;
   bool get _pushing => _push && widget.scope.store.signedIn;
 
-  /// Past both this device's and the Store's revision, as the backend signs it.
+  /// Past both this device's and the Store's revision, as known when the
+  /// dialog opened: what the preview shows. The backend decides the actual
+  /// revision at signing time, which is what's reported afterwards.
   int get _revision {
     final inStore = widget.scope.store.schema(widget.draft.id)?.revision ?? 0;
     final here = widget.base?.revision ?? 0;
@@ -102,8 +104,7 @@ class _SignDialogState extends State<_SignDialog> {
     });
     try {
       final push = _pushing;
-      final revision = _revision;
-      await widget.scope.repository.signAndAcknowledge(
+      final revision = await widget.scope.repository.signAndAcknowledge(
         widget.draft,
         key,
         push: push,

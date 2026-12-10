@@ -65,6 +65,39 @@ void main() {
     expect(find.text('Back'), findsNothing);
   });
 
+  testWidgets('the success message names the revision actually signed, not the one guessed', (tester) async {
+    final repo = FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero, storeSignedOut: true));
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ConfdbStudioApp(repository: repo, initialRoute: const SchemaEditorRoute(networkId)));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.textContaining('Add wifi.signal'));
+    await tester.tap(find.textContaining('Add wifi.signal'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Preview assertion'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose signing key'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('acme-release'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('Sign & Acknowledge'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Signing creates revision 5'), findsOneWidget, reason: 'what the editor knows of');
+
+    // Meanwhile revision 5 is acknowledged from elsewhere, so the backend signs 6.
+    await tester.runAsync(() async => repo.signAndAcknowledge(networkRev4.copyWith(isDraft: true), (await repo.signingKeys()).first));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign and acknowledge'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign and acknowledge'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('revision 6 signed and acknowledged', findRichText: true),
+      findsNWidgets(2),
+      reason: 'toast and playground banner',
+    );
+  });
+
   testWidgets('a signed schema no longer shows "New" badges when reopened', (tester) async {
     final repo = FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero));
     tester.view.physicalSize = const Size(1440, 900);

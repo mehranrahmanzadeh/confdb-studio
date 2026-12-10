@@ -65,4 +65,44 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('Connect browser-proxy:proxy-state')), findsOneWidget);
     semantics.dispose();
   });
+
+  testWidgets('with Remote off, it’s gone from the rail, the palette and its route', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ConfdbStudioApp(
+        repository: FakeConfdbRepository(scenario: const FakeScenario(latency: Duration.zero)),
+        initialRoute: const RemoteRoute(),
+        remoteEnabled: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Needs attention'), findsOneWidget, reason: 'the Remote route falls back to Home');
+    final rail = find.byType(NavigationRail);
+    expect(find.descendant(of: rail, matching: find.text('Remote')), findsNothing);
+    expect(find.descendant(of: rail, matching: find.text('Activity')), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'remote');
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing matches'), findsOneWidget);
+  });
+
+  testWidgets('Home’s summary cards count schemas and snaps, and open their pages', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester, const HomeRoute());
+    final schemas = find.bySemanticsLabel(
+      RegExp(r'^Schemas: 3 schemas\. 2 on this device, 1 draft, 1 only in the Store\. 1 schema with errors'),
+    );
+    expect(schemas, findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Snaps: 4 snaps\..*1 plug not connected')), findsOneWidget);
+    await tester.tap(schemas);
+    await tester.pumpAndSettle();
+    expect(find.byType(SchemasScreen), findsOneWidget);
+    semantics.dispose();
+  });
 }

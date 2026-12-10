@@ -89,8 +89,10 @@ abstract interface class ConfdbRepository {
 
   /// Signs [draft] as the next revision with [key] and acknowledges it. With
   /// [push], registers it in the Snap Store first, so a Store refusal leaves
-  /// the device unchanged.
-  Future<void> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase});
+  /// the device unchanged. Returns the revision it signed: past both this
+  /// device's and the Store's latest as they are at signing time, so callers
+  /// shouldn't report a revision they worked out beforehand.
+  Future<int> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase});
 
   // ------------------------------------------------------------ Snap Store
 

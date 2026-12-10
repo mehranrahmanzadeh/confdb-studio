@@ -182,6 +182,11 @@ class ProductTour {
     if (!context.mounted) return;
     ensureRegistered();
     _activeStage = stage;
-    ShowcaseView.get().startShowCase(keys, delay: const Duration(milliseconds: 400));
+    // Skip targets that aren't on screen, e.g. Remote when it's hidden.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final showcase = ShowcaseView.get();
+      final shown = keys.where(showcase.isTargetRendered).toList();
+      if (shown.isNotEmpty) showcase.startShowCase(shown, delay: const Duration(milliseconds: 400));
+    });
   }
 }

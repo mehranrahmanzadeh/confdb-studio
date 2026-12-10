@@ -566,7 +566,7 @@ class FakeConfdbRepository implements ConfdbRepository {
   }
 
   @override
-  Future<void> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase}) async {
+  Future<int> signAndAcknowledge(ConfdbSchema draft, SigningKey key, {bool push = false, void Function(SignPhase phase)? onPhase}) async {
     onPhase?.call(SignPhase.signing);
     await _wait(3);
     final existing = _schemas.indexWhere((s) => s.id == draft.id);
@@ -597,6 +597,7 @@ class FakeConfdbRepository implements ConfdbRepository {
     _values.putIfAbsent(draft.id, () => {});
     _drafts.remove(draft.id);
     _notify();
+    return revision;
   }
 
   // ------------------------------------------------------------ Snap Store

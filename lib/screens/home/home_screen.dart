@@ -56,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final ws = scope.workspace;
         final header = _Header();
+        final requests = scope.app.remoteEnabled ? scope.remote.allRequests : const <RemoteRequest>[];
         if (ws.error != null && !ws.loaded) {
           return PageBody(
             children: [
@@ -75,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 schemas: ws.schemas!,
                 drafts: ws.drafts!,
                 snaps: ws.snaps!,
-                requests: scope.remote.allRequests,
+                requests: requests,
                 storeSync: store.signedIn && store.schemas != null ? store.compare : null,
                 storeRevision: (id) => store.schema(id)?.revision,
                 now: scope.remote.now,
@@ -92,7 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 28),
             const _SectionTitle('Continue'),
             const SizedBox(height: 10),
-            if (ws.loaded) _Continue(drafts: ws.drafts!, schemas: ws.schemas!, requests: scope.remote.allRequests),
+            if (ws.loaded) _Continue(drafts: ws.drafts!, schemas: ws.schemas!, requests: requests),
           ],
         );
         final right = Column(
@@ -109,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return PageBody(
           children: [
             header,
+            if (ws.loaded) _Summary(schemas: ws.schemas!, drafts: ws.drafts!, snaps: ws.snaps!, attention: items!),
             if (store.session case final s? when !s.signedIn) const StoreSignInBanner(),
             LayoutBuilder(
               builder: (context, box) => box.maxWidth < 900
@@ -412,6 +414,197 @@ class _Continue extends StatelessWidget {
     final lines = diffSchemas(base, d);
     final added = lines.where((l) => l.added).length;
     return lines.isEmpty ? 'No changes yet' : '$added added · ${lines.length - added} removed vs rev ${base.revision}';
+  }
+}
+
+/// The Schemas and Snaps cards at the top: what there is, and what's off.
+/// Built-in schemas aren't counted: they're snapd's, not the user's.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.schemas, required this.drafts, required this.snaps, required this.attention});
+  final List<ConfdbSchema> schemas;
+  final List<ConfdbSchema> drafts;
+  final List<SnapInfo> snaps;
+  final List<Attention> attention;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.app;
+    final store = context.store;
+    final s = context.status;
+    final c = context.colors;
+
+    final own = schemas.where((x) => !x.builtIn).toList();
+    final newDrafts = drafts.where((d) => !own.any((x) => x.id == d.id)).length;
+    final storeOnly = store.signedIn
+        ? (store.schemas ?? const <ConfdbSchema>[])
+              .where((x) => !schemas.any((y) => y.id == x.id) && !drafts.any((d) => d.id == x.id))
+              .length
+        : 0;
+    final lint = attention.whereType<LintAttention>();
+    final withErrors = lint.where((l) => l.errors > 0).length;
+    final withWarnings = lint.length - withErrors;
+
+    final plugs = [for (final x in snaps) ...x.plugs];
+    final off = plugs.where((p) => !p.state.isConnected).length;
+    final custodians = snaps.where((x) => x.isCustodian).length;
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final cards = [
+          _SummaryCard(
+            icon: AppIcons.schemas,
+            title: 'Schemas',
+            count: own.length + newDrafts + storeOnly,
+            noun: 'schema',
+            details: [
+              ('${own.length} on this device', null),
+              if (drafts.isNotEmpty) ('${plural(drafts.length, 'draft')}${newDrafts > 0 ? ' · $newDrafts new' : ''}', s.information),
+              if (storeOnly > 0) ('$storeOnly only in the Store', null),
+            ],
+            issue: withErrors > 0
+                ? ('${plural(withErrors, 'schema')} with errors', c.error)
+                : withWarnings > 0
+                ? ('${plural(withWarnings, 'schema')} with warnings', s.warning)
+                : ('Lint clean', s.success),
+            onTap: () => app.go(SchemasRoute(filter: lint.isEmpty ? SchemaFilter.all : SchemaFilter.problems)),
+          ),
+          _SummaryCard(
+            icon: AppIcons.access,
+            title: 'Snaps',
+            count: snaps.length,
+            noun: 'snap',
+            details: [
+              (plural(plugs.length, 'confdb plug'), null),
+              (plural(custodians, 'custodian'), null),
+              (plural(snaps.length - custodians, 'observer'), null),
+            ],
+            issue: off > 0 ? ('${plural(off, 'plug')} not connected', s.warning) : ('All plugs connected', s.success),
+            onTap: () => app.go(const SnapsRoute()),
+          ),
+        ];
+        if (box.maxWidth < 640) {
+          return Column(children: [cards[0], const SizedBox(height: 12), cards[1]]);
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: cards[0]),
+              const SizedBox(width: 16),
+              Expanded(child: cards[1]),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.icon,
+    required this.title,
+    required this.count,
+    required this.noun,
+    required this.details,
+    required this.issue,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final int count;
+  final String noun;
+
+  /// Short facts, each with an optional color.
+  final List<(String, Color?)> details;
+
+  /// The one line that may need acting on, in its status color.
+  final (String, Color) issue;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final muted = context.text.bodySmall?.copyWith(color: c.onSurfaceVariant);
+    final (issueText, issueColor) = issue;
+    return Semantics(
+      button: true,
+      label: '$title: ${plural(count, noun)}. ${[for (final d in details) d.$1].join(', ')}. $issueText',
+      excludeSemantics: true,
+      child: Material(
+        color: c.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ConfdbRadii.card),
+          side: BorderSide(color: c.outlineVariant),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(ConfdbRadii.card),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: c.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(icon, color: c.onSurfaceVariant),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: context.text.labelLarge?.copyWith(color: c.onSurfaceVariant)),
+                      const SizedBox(height: 2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text('$count', style: context.text.headlineMedium?.copyWith(fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 6),
+                          Text(count == 1 ? noun : '${noun}s', style: context.text.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            for (final (i, (text, color)) in details.indexed) ...[
+                              if (i > 0) const TextSpan(text: ' · '),
+                              TextSpan(
+                                text: text,
+                                style: color == null ? null : TextStyle(color: color),
+                              ),
+                            ],
+                          ],
+                        ),
+                        style: muted,
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(color: issueColor, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(issueText, style: context.text.bodySmall?.copyWith(color: issueColor)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(AppIcons.chevronRight, color: c.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

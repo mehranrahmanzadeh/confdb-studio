@@ -43,6 +43,8 @@ apps:
     command: confdb_studio
     environment:
       CONFDB_BACKEND: rest
+      # Remote confdb (the Store's message service) isn't published yet.
+      CONFDB_REMOTE: "false"
 
 parts:
   confdb-studio:

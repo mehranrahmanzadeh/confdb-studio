@@ -132,6 +132,11 @@ login lives in `store.json` under the app data dir.
 
 ## Remote devices
 
+The Remote page is shown unless `CONFDB_REMOTE` (`--dart-define` or
+environment) is `false`, `0`, `no` or `off`; then it's hidden everywhere
+(rail, palette, Home, status bar) and the message service is never
+contacted. The snap sets `CONFDB_REMOTE=false`.
+
 The **Remote** page reads and writes confdb on other devices through the
 Store's message service. Studio signs a `request-message` assertion
 (`message-kind: confdb`, a `get` or `set` body) with `snap sign`, sends it on

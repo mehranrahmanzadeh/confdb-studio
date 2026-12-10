@@ -46,6 +46,11 @@ class AppRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final remote = context.app.remoteEnabled;
+    final items = [
+      for (final i in _items)
+        if (remote || i.$1 != Destination.remote) i,
+    ];
     Widget icon(Destination d, IconData i, String label) {
       Widget glyph = Icon(i);
       if (d == Destination.remote) glyph = _RemoteBadge(child: glyph);
@@ -74,12 +79,12 @@ class AppRail extends StatelessWidget {
           ),
           trailingAtBottom: true,
           labelType: compact ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-          selectedIndex: _items.indexWhere((i) => i.$1 == selected),
-          onDestinationSelected: (i) => onSelected(_items[i].$1),
+          selectedIndex: items.indexWhere((i) => i.$1 == selected),
+          onDestinationSelected: (i) => onSelected(items[i].$1),
           selectedLabelTextStyle: context.text.labelMedium?.copyWith(fontWeight: FontWeight.w700, color: c.onSurface, letterSpacing: 0.5),
           unselectedLabelTextStyle: context.text.labelMedium?.copyWith(color: c.onSurfaceVariant, letterSpacing: 0.5),
           destinations: [
-            for (final (d, label, i, sel) in _items)
+            for (final (d, label, i, sel) in items)
               NavigationRailDestination(icon: icon(d, i, label), selectedIcon: icon(d, sel, label), label: Text(label)),
           ],
         ),

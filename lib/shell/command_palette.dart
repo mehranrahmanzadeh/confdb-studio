@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/models.dart';
+import '../data/remote/remote_models.dart';
 import '../screens/schemas/schemas_section.dart';
 import '../screens/store/store_login_dialog.dart';
 import '../state/account_names.dart';
@@ -48,20 +49,27 @@ List<PaletteEntry> paletteEntries(BuildContext context) {
   final ws = scope.workspace;
   final accounts = context.accounts;
   String alias(String path) => accounts?.aliasIn(path) ?? path;
+  final remote = app.remoteEnabled;
   final entries = <PaletteEntry>[
     for (final (d, label, icon) in [
       (Destination.home, 'Home', AppIcons.home),
       (Destination.schemas, 'Schemas', AppIcons.schemas),
       (Destination.data, 'Data', AppIcons.data),
       (Destination.snaps, 'Snaps', AppIcons.access),
-      (Destination.remote, 'Remote', AppIcons.remote),
+      if (remote) (Destination.remote, 'Remote', AppIcons.remote),
       (Destination.activity, 'Activity', AppIcons.activity),
       (Destination.keys, 'Keys', AppIcons.key),
     ])
       PaletteEntry(group: 'Go to', label: label, icon: icon, run: (_) => app.goTo(d)),
     PaletteEntry(group: 'Actions', label: 'New schema', icon: AppIcons.add, run: (_) => app.go(const OnboardingRoute(choose: true))),
     PaletteEntry(group: 'Actions', label: 'Import schema…', icon: AppIcons.upload, run: importSchemaFromDisk),
-    PaletteEntry(group: 'Actions', label: 'New remote message…', icon: AppIcons.send, run: (_) => app.go(const RemoteRoute(compose: true))),
+    if (remote)
+      PaletteEntry(
+        group: 'Actions',
+        label: 'New remote message…',
+        icon: AppIcons.send,
+        run: (_) => app.go(const RemoteRoute(compose: true)),
+      ),
     if (!scope.staging.isEmpty) PaletteEntry(group: 'Actions', label: 'Review staged changes', icon: AppIcons.check, run: openReview),
     if (!scope.store.signedIn)
       PaletteEntry(group: 'Actions', label: 'Sign in to the Snap Store…', icon: AppIcons.signIn, run: showStoreLoginDialog),
@@ -136,7 +144,7 @@ List<PaletteEntry> paletteEntries(BuildContext context) {
       ),
     );
   }
-  for (final d in scope.remote.devices) {
+  for (final d in remote ? scope.remote.devices : const <RemoteDevice>[]) {
     entries.add(
       PaletteEntry(
         group: 'Devices',

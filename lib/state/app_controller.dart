@@ -147,7 +147,12 @@ class KeysRoute extends AppRoute {
 }
 
 class AppController extends ChangeNotifier {
-  AppController({AppRoute initial = const HomeRoute()}) : _route = initial;
+  AppController({AppRoute initial = const HomeRoute(), this.remoteEnabled = true})
+    : _route = initial is RemoteRoute && !remoteEnabled ? const HomeRoute() : initial;
+
+  /// Whether the Remote page and everything that leads to it is shown; off
+  /// with `CONFDB_REMOTE=false`.
+  final bool remoteEnabled;
 
   AppRoute _route;
   String? _account;
@@ -163,7 +168,7 @@ class AppController extends ChangeNotifier {
   SystemStatus? get status => _status;
 
   void go(AppRoute route) {
-    _route = route;
+    _route = route is RemoteRoute && !remoteEnabled ? const HomeRoute() : route;
     notifyListeners();
   }
 
